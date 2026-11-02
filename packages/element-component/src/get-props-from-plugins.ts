@@ -32,8 +32,9 @@ export function getPropsFromPlugins(
   initialProps: Record<string, unknown>,
   ...plugins: Plugin<Record<string, unknown>, Record<string, unknown>>[]
 ): PluginsResult {
-  let currentProps =
-    plugins.length > 0 ? withoutUndefinedValues(initialProps) : initialProps;
+  let currentProps = initialProps;
+  // The first plugin sees the props as given, keys set to undefined included; what it hands on has none.
+  let holdsNoUndefinedValues = false;
   const collectedRefs: Ref<HTMLElement>[] = [];
   const collectedWrappers: WrapperEntry[] = [];
 
@@ -56,7 +57,11 @@ export function getPropsFromPlugins(
 
     if (!onlyRemovesAbsentProps(output, currentProps)) {
       currentProps = mergedOver(currentProps, output);
+    } else if (!holdsNoUndefinedValues) {
+      currentProps = withoutUndefinedValues(currentProps);
     }
+
+    holdsNoUndefinedValues = true;
   }
 
   return {
@@ -95,7 +100,7 @@ const mergedOver = (
   }
 
   for (const key in props) {
-    if (!(key in output)) {
+    if (!(key in output) && props[key] !== undefined) {
       merged[key] = props[key];
     }
   }
