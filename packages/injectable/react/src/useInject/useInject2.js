@@ -1,7 +1,10 @@
 import { useContext, useMemo } from 'react';
 import { diContext } from '../withInjectables/withInjectables';
+import { checkForTokenBoundToScope } from './_private/checkForTokenBoundToScope';
 
 export const useInject2 = alias => {
+  checkForTokenBoundToScope(alias);
+
   const di = useContext(diContext);
 
   // `injectFactory`, not `inject2`: the context is given a container for
