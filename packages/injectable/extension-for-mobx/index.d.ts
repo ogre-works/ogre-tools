@@ -1,4 +1,7 @@
 import {
+  Consumable,
+  Consumption,
+  ConsumptionDi,
   DiContainer,
   Factory,
   InjectionInstanceWithMeta,
@@ -212,3 +215,68 @@ type ComputedInjectMaybeWithMeta2 = {
 };
 
 export const computedInjectMaybeWithMeta2InjectionToken: SingleInjectionToken2<ComputedInjectMaybeWithMeta2>;
+
+// ---- Reactive injects for tokens bound to scope ----
+//
+// A token bound to scope is resolved by where the injecting party is
+// registered, and the helpers above inject from an injectable of the
+// container, for whoever calls them: they refuse such a token. These take the
+// `di` of the injecting party instead, the one its `instantiate` is given, and
+// inject through it. What is there for that party is what it gets, and a token
+// it did not declare as a consumption is refused, by type and at runtime, as
+// for any inject of its own.
+//
+// Each returns what the `di` itself would: a function to call for the value,
+// which observes registrations and deregistrations when called in a reactive
+// context. Asking again with the same `di` and token gives the same function.
+//
+//   const someInjectable = getInjectable2({
+//     id: 'some-injectable',
+//     consumptions: [someTokenBoundToScope],
+//
+//     instantiate: di => {
+//       const getContributions = computedInjectManyForBound2(di, someTokenBoundToScope);
+//
+//       return () => computed(() => getContributions().length);
+//     },
+//   });
+
+export function computedInjectManyForBound2<
+  Cons extends Consumption,
+  F extends Factory,
+  MF extends ManyFactory<F>,
+>(
+  di: ConsumptionDi<Cons>,
+  injectionToken: Consumable<Cons> &
+    InjectionToken2Base<F, MF, 'zero-or-many' | 'one-or-many'>,
+): MF;
+
+export function computedInjectManyWithMetaForBound2<
+  Cons extends Consumption,
+  F extends Factory,
+  WMF,
+>(
+  di: ConsumptionDi<Cons>,
+  injectionToken: Consumable<Cons> &
+    InjectionToken2Base<F, any, 'zero-or-many' | 'one-or-many', any, WMF>,
+): WMF;
+
+export function computedInjectMaybeForBound2<
+  Cons extends Consumption,
+  F extends Factory,
+  MF extends (...args: Parameters<F>) => ReturnType<F> | undefined,
+>(
+  di: ConsumptionDi<Cons>,
+  injectionToken: Consumable<Cons> &
+    InjectionToken2Base<F, MF, 'zero-or-one'>,
+): MF;
+
+export function computedInjectMaybeWithMetaForBound2<
+  Cons extends Consumption,
+  F extends Factory,
+  WMF,
+>(
+  di: ConsumptionDi<Cons>,
+  injectionToken: Consumable<Cons> &
+    InjectionToken2Base<F, any, 'zero-or-one', any, WMF>,
+): WMF;

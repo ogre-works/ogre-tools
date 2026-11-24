@@ -76,6 +76,15 @@ const reactiveInstancesFor = ({ id, methodInDiToInjectMany }) =>
     id,
 
     instantiate: (di, { injectionToken, args }) => {
+      // The inject below is made from here, an injectable of the container,
+      // for whoever asked: a token bound to scope would be resolved for the
+      // container instead of for them.
+      if (injectionToken.boundToScope === true) {
+        throw new Error(
+          `Tried to inject "${injectionToken.id}" reactively, but it is bound to scope, and the helpers that are injected know no scope. Use computedInjectManyForBound2 or computedInjectMaybeForBound2, or their with-meta variants, with the di of the injecting party.`,
+        );
+      }
+
       const atomsByToken = di.inject(atomsByTokenInjectable);
       let mobxAtomForToken = atomsByToken.get(injectionToken);
 

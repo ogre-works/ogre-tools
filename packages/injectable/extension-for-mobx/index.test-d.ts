@@ -610,3 +610,64 @@ expectType<<T>(value: T) => InjectionInstanceWithMeta<T>[]>(
 expectType<InjectionInstanceWithMeta<number>[]>(
   probeComputedInjectManyWithMeta2(someProbeMaximalBagToken)(42 as number),
 );
+
+// ---------------------------------------------------------------------------
+// Reactive injects for tokens bound to scope: through the di of the party
+// ---------------------------------------------------------------------------
+
+import { getInjectable2 } from "@ogre-tools/injectable";
+
+import {
+  computedInjectManyForBound2,
+  computedInjectManyWithMetaForBound2,
+  computedInjectMaybeForBound2,
+  computedInjectMaybeWithMetaForBound2,
+} from ".";
+
+const someManyTokenBoundToScope = getInjectionToken2<{ singleFactory: (some: number) => string }>({
+  id: "some-many-token-bound-to-scope",
+  cardinality: "zero-or-many",
+  boundToScope: true,
+})();
+
+const someMaybeTokenBoundToScope = getInjectionToken2<{ singleFactory: () => string }>({
+  id: "some-maybe-token-bound-to-scope",
+  cardinality: "zero-or-one",
+  boundToScope: true,
+})();
+
+// Of a shape of its own: types tell tokens apart by shape alone, and the
+// container by identity.
+const someUndeclaredTokenBoundToScope = getInjectionToken2<{ singleFactory: () => { some: "shape" } }>({
+  id: "some-undeclared-token-bound-to-scope",
+  cardinality: "zero-or-many",
+  boundToScope: true,
+})();
+
+getInjectable2({
+  id: "some-injectable-of-tokens-bound-to-scope",
+  consumptions: [someManyTokenBoundToScope, someMaybeTokenBoundToScope],
+
+  instantiate: (di) => {
+    expectType<(some: number) => string[]>(computedInjectManyForBound2(di, someManyTokenBoundToScope));
+
+    expectType<(some: number) => InjectionInstanceWithMeta<string>[]>(
+      computedInjectManyWithMetaForBound2(di, someManyTokenBoundToScope),
+    );
+
+    expectType<() => string | undefined>(computedInjectMaybeForBound2(di, someMaybeTokenBoundToScope));
+
+    expectType<() => InjectionInstanceWithMeta<string> | undefined>(
+      computedInjectMaybeWithMetaForBound2(di, someMaybeTokenBoundToScope),
+    );
+
+    // A token that was not declared as a consumption is refused.
+    expectError(computedInjectManyForBound2(di, someUndeclaredTokenBoundToScope));
+
+    // Each helper takes a token of its own cardinality.
+    expectError(computedInjectManyForBound2(di, someMaybeTokenBoundToScope));
+    expectError(computedInjectMaybeForBound2(di, someManyTokenBoundToScope));
+
+    return () => undefined;
+  },
+});

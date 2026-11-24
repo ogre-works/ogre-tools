@@ -12,10 +12,21 @@ import {
   computedInjectMaybeWithMetaInjectionToken,
 } from './src/computedInjectMaybe';
 
+import {
+  computedInjectManyForBound2,
+  computedInjectManyWithMetaForBound2,
+  computedInjectMaybeForBound2,
+  computedInjectMaybeWithMetaForBound2,
+} from './src/computedInjectForBound';
+
 import { registerMobX } from './src/registerMobx';
 
 export {
   registerMobX,
+  computedInjectManyForBound2,
+  computedInjectManyWithMetaForBound2,
+  computedInjectMaybeForBound2,
+  computedInjectMaybeWithMetaForBound2,
   computedInjectManyInjectionToken,
   computedInjectManyWithMetaInjectionToken,
   computedInjectMany2InjectionToken,
