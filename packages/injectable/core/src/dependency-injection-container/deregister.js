@@ -28,6 +28,7 @@ export const deregisterFor =
     syncInjectWiring,
     getInjectionTokenOf,
     forgetInjectionTokenOf,
+    getCallbacksThereFor,
   }) =>
   ({ injectables, context, source }) => {
     // Collect callbacks first (while all injectables are still registered)
@@ -47,7 +48,14 @@ export const deregisterFor =
       const injectionToken = getInjectionTokenOf(injectable);
       const namespacedId = namespacedIdByInjectableMap.get(injectable);
 
-      callbacks.forEach(callback => {
+      // A contribution to a token bound to scope is told of only to the
+      // callbacks it is within the scope of.
+      const applicable =
+        injectionToken?.boundToScope === true
+          ? getCallbacksThereFor(deregistrationCallbackToken, injectable)
+          : callbacks;
+
+      applicable.forEach(callback => {
         callback(injectable, injectionToken, namespacedId);
       });
     });

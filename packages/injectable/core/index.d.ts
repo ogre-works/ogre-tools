@@ -790,7 +790,9 @@ type ConsumptionDescendantOf<C, Depth extends unknown[] = [0, 0, 0, 0]> =
     ? ConsumptionChildOf<C> | ConsumptionDescendantOf<ConsumptionChildOf<C>, Shallower>
     : never;
 
-type Consumable<Cons extends Consumption> =
+// Exported for typing what injects through a `di` handed to it, as the
+// reactive injects of the MobX extension for tokens bound to scope do.
+export type Consumable<Cons extends Consumption> =
   | Cons
   | ConsumptionDescendantOf<Cons>;
 
@@ -1053,6 +1055,9 @@ export interface InjectionToken2Base<
   // at creation; `.for()` children inherit the general token's tags. Optional
   // because the built-in machinery tokens are untagged.
   tags?: string[];
+  // Present, as true, only on a token bound to scope: see `boundToScope` of
+  // `GetInjectionToken2Options`.
+  readonly boundToScope?: boolean;
 }
 
 // ---- Named type-parameter slots (the annotation form) ----
@@ -1386,6 +1391,16 @@ export interface GetInjectionToken2Options<SpecificFactory> {
   target?: object;
   maxCacheSize?: number;
   tags?: string[];
+  // Binds the token, and every `.for()` child of it, to scope: a contribution
+  // is there only for what is registered in the scope that contributed it, or
+  // in a scope within that one, where a scope is an injectable that registered
+  // others and the container is the outermost. Cardinality is counted over
+  // what is there for the party injecting, so each scope beside another can
+  // contribute its own "one"; from outside them the token is as if nothing
+  // were registered for it. Decorators and callbacks targeting the token, or a
+  // contribution to it, follow scope the same way: one registered in a scope
+  // applies only within that scope, one registered in the container to all.
+  boundToScope?: boolean;
 }
 
 // Same fields again, minus the factory entirely — for the
@@ -1397,6 +1412,16 @@ export interface GetInjectionToken2OptionsWithoutFactory {
   target?: object;
   maxCacheSize?: number;
   tags?: string[];
+  // Binds the token, and every `.for()` child of it, to scope: a contribution
+  // is there only for what is registered in the scope that contributed it, or
+  // in a scope within that one, where a scope is an injectable that registered
+  // others and the container is the outermost. Cardinality is counted over
+  // what is there for the party injecting, so each scope beside another can
+  // contribute its own "one"; from outside them the token is as if nothing
+  // were registered for it. Decorators and callbacks targeting the token, or a
+  // contribution to it, follow scope the same way: one registered in a scope
+  // applies only within that scope, one registered in the container to all.
+  boundToScope?: boolean;
 }
 
 // ---- Slots-bag creator overloads ----

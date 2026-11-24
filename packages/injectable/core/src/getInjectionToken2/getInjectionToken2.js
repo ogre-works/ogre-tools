@@ -82,6 +82,12 @@ const buildToken = ({
         specificToken.cardinality =
           specificToken.cardinality ?? generalToken.cardinality;
 
+        // Only set for a family bound to scope, so that every other token
+        // keeps the shape it had.
+        if (generalToken.boundToScope === true) {
+          specificToken.boundToScope = true;
+        }
+
         specificTokensBySpeciality.set(specificToken.speciality, specificToken);
 
         if (specifiers.length === 1) {

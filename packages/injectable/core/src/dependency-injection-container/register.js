@@ -17,6 +17,7 @@ export const registerFor =
     getApplicableDecorators,
     resolveInjectionTokenOf,
     getInjectionTokenOf,
+    getCallbacksThereFor,
   }) =>
   ({ injectables, context, source }) => {
     const flatInjectables = toFlatInjectables(injectables);
@@ -68,17 +69,28 @@ export const registerFor =
       // as a function is opaque to a callback reading the injectable alone.
       const injectionToken = getInjectionTokenOf(injectable);
 
-      for (let j = 0; j < callbacks.length; j++) {
-        callbacks[j](injectable, injectionToken);
+      // A contribution to a token bound to scope is told of only to the
+      // callbacks it is within the scope of.
+      const applicable =
+        injectionToken?.boundToScope === true
+          ? getCallbacksThereFor(registrationCallbackToken, injectable)
+          : callbacks;
+
+      for (let j = 0; j < applicable.length; j++) {
+        applicable[j](injectable, injectionToken);
       }
     };
 
     const registerThroughPipeline = injectable => {
-      const decorators = getApplicableDecorators({
-        decoratorToken: registrationDecoratorToken,
-        target: injectable,
-        injectingInjectable: source,
-      });
+      const decorators = getApplicableDecorators(
+        {
+          decoratorToken: registrationDecoratorToken,
+          target: injectable,
+          injectingInjectable: source,
+        },
+        // Not registered yet, so its scope is the party registering it.
+        source,
+      );
 
       if (decorators.length === 0) {
         registerSingle(injectable, context);
@@ -128,8 +140,13 @@ export const registerFor =
     const fireBatchCallbacks = injectable => {
       const injectionToken = getInjectionTokenOf(injectable);
 
-      for (let j = 0; j < callbacks.length; j++) {
-        callbacks[j](injectable, injectionToken);
+      const applicable =
+        injectionToken?.boundToScope === true
+          ? getCallbacksThereFor(registrationCallbackToken, injectable)
+          : callbacks;
+
+      for (let j = 0; j < applicable.length; j++) {
+        applicable[j](injectable, injectionToken);
       }
     };
 
@@ -138,6 +155,7 @@ export const registerFor =
   };
 
 export const registerSingleFor = ({
+  canBeSeenTogether,
   injectableSet,
   injectableIdSet,
   instancesByInjectableMap,
@@ -227,7 +245,14 @@ export const registerSingleFor = ({
           // Exact registrations only: the index also holds `.for()`
           // descendants of the token, and specialization must not be
           // outlawed by the base token's bound.
-          if (getInjectionTokenOf(member) === token) {
+          //
+          // Contributions to a token bound to scope count together only
+          // where both can be there for the same party.
+          if (
+            getInjectionTokenOf(member) === token &&
+            (token.boundToScope !== true ||
+              canBeSeenTogether(injectable, member))
+          ) {
             throw new Error(
               `Tried to register injectable "${namespacedId}" with injection token "${
                 token.id

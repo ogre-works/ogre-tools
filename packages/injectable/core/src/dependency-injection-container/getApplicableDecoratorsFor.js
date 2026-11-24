@@ -30,8 +30,17 @@ import { getRelatedTokens } from './getRelatedTokens';
 const EMPTY = Object.freeze([]);
 
 export const getApplicableDecoratorsFor =
-  ({ injectMany, injectablesByInjectionToken, getInjectionTokenOf }) =>
-  ({ decoratorToken, target, injectingInjectable }) => {
+  ({
+    injectMany,
+    getInject,
+    injectablesByInjectionToken,
+    getInjectionTokenOf,
+    scopeBinding,
+  }) =>
+  // `scopeOf` is an argument of its own, given by the few callers that have
+  // one, so that the first keeps the one shape it has always had: every
+  // instantiation comes through here.
+  ({ decoratorToken, target, injectingInjectable }, scopeOf) => {
     const registered = injectablesByInjectionToken.get(decoratorToken);
 
     if (!registered || registered.size === 0) {
@@ -40,28 +49,57 @@ export const getApplicableDecoratorsFor =
 
     const out = [];
 
+    // A token bound to scope, and a contribution to one, are decorated only
+    // by what is there for `scopeOf`: the target itself unless the caller
+    // knows better, as it does for an inject, which follows who injects.
+    // The token is read once, for this and for the chain below.
+    const tokenOfTarget = getInjectionTokenOf(target);
+
+    const followsScope =
+      target.boundToScope === true || tokenOfTarget?.boundToScope === true;
+
+    const scopeNode = scopeOf === undefined ? target : scopeOf;
+
     // Most dispatch keys have no registrations — checking the registration
     // index directly skips the injectMany machinery for them. `.for()` itself
     // is cheap on repeat calls (memoized by specifier).
     const dispatch = alias => {
       const registeredForAlias = injectablesByInjectionToken.get(alias);
 
-      if (registeredForAlias && registeredForAlias.size > 0) {
-        out.push(
-          ...injectMany({
-            alias,
-            instantiationParameters: [],
-            injectingInjectable,
-          }),
-        );
+      if (!registeredForAlias || registeredForAlias.size === 0) {
+        return;
       }
+
+      if (followsScope) {
+        const inject = getInject();
+
+        for (const decorator of registeredForAlias) {
+          if (scopeBinding.isThereFor(scopeNode, decorator)) {
+            out.push(
+              inject({
+                alias: decorator,
+                instantiationParameters: [],
+                injectingInjectable: alias,
+              }),
+            );
+          }
+        }
+
+        return;
+      }
+
+      out.push(
+        ...injectMany({
+          alias,
+          instantiationParameters: [],
+          injectingInjectable,
+        }),
+      );
     };
 
     dispatch(decoratorToken.for(target));
 
-    const chain = getRelatedTokens(
-      getInjectionTokenOf(target) ?? target.specificTokenOf,
-    );
+    const chain = getRelatedTokens(tokenOfTarget ?? target.specificTokenOf);
 
     for (const t of chain) {
       dispatch(decoratorToken.for(t));

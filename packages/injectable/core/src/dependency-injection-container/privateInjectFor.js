@@ -18,7 +18,7 @@ export const isCompositeStorage = stored =>
 
 export const privateInjectFor =
   ({
-    getRelatedInjectables,
+    getInjectablesToInject,
     injectableSet,
     alreadyInjected,
     overridingInjectables,
@@ -57,7 +57,12 @@ export const privateInjectFor =
     } else {
       checkForAbstractToken(alias, injectingInjectable);
 
-      const relatedInjectables = getRelatedInjectables(alias);
+      // For a token bound to scope, only the contributions that are there
+      // for the injecting party.
+      const relatedInjectables = getInjectablesToInject(
+        alias,
+        injectingInjectable,
+      );
 
       checkForTooManyMatches(relatedInjectables, alias, injectingInjectable);
       checkForNoMatches(relatedInjectables, alias, injectingInjectable);

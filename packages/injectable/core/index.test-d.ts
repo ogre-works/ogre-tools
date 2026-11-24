@@ -4305,3 +4305,24 @@ getInjectable2({
 
   injectionToken: deregistrationCallbackToken,
 });
+
+// ---------------------------------------------------------------------------
+// Tokens bound to scope
+// ---------------------------------------------------------------------------
+
+const someTokenBoundToScope = getInjectionToken2<{ singleFactory: () => string }>({
+  id: "some-token-bound-to-scope",
+  cardinality: "one",
+  boundToScope: true,
+})();
+
+expectType<boolean | undefined>(someTokenBoundToScope.boundToScope);
+
+// Binding is said with a boolean.
+expectError(
+  getInjectionToken2<{ singleFactory: () => string }>({
+    id: "some-token-bound-to-scope-wrongly",
+    cardinality: "one",
+    boundToScope: "yes",
+  })(),
+);

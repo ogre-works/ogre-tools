@@ -14,7 +14,10 @@ import { checkForAbstractTokenFor } from './checkForAbstractTokenFor';
 import { checkForNonMaybeCardinalityFor } from './checkForNonMaybeCardinalityFor';
 import { checkForUndeclaredConsumptionFor } from './checkForUndeclaredConsumptionFor';
 import { validateFor } from './validate';
-import { getRelatedInjectablesFor } from './getRelatedInjectablesFor';
+import {
+  getInjectablesToInjectFor,
+  getRelatedInjectablesFor,
+} from './getRelatedInjectablesFor';
 import { earlyOverrideFor, earlyOverride2For } from './early-override';
 import {
   injectionDecoratorToken,
@@ -27,6 +30,7 @@ import { firePurgeCallbacksFor } from './firePurgeCallbacksFor';
 import { getApplicableDecoratorsFor } from './getApplicableDecoratorsFor';
 import { injectionTokenResolutionFor } from './injectionTokenResolutionFor';
 import { isCompositeStorage } from './privateInjectFor';
+import { scopeBindingFor } from './scopeBinding';
 
 // Folds the installed global instantiation callbacks into one function with
 // the same shape, each wrapping the next and the last wrapping the real
@@ -98,6 +102,24 @@ export default containerId => {
     injectableSet,
   });
 
+  const scopeBinding = scopeBindingFor({
+    injectableAndRegistrationContext,
+    injectablesByInjectionToken,
+    getInjectionTokenOf,
+  });
+
+  const { getVisibleInjectables } = scopeBinding;
+
+  const getInjectablesToInject = getInjectablesToInjectFor({
+    injectablesByInjectionToken,
+    injectableSet,
+    getVisibleInjectables,
+  });
+
+  // The party that asked for the elements of a token bound to scope, while
+  // they are injected: see privateInjectManyFor.
+  const injectingPartyOfElements = { current: undefined };
+
   const containerRootContextItem = {
     injectable: { id: containerId, aliasType: 'container' },
   };
@@ -108,7 +130,8 @@ export default containerId => {
 
   const nonDecoratedPrivateInjectManyForUnknownMeta =
     nonDecoratedPrivateInjectManyFor({
-      getRelatedInjectables,
+      getInjectablesToInject,
+      injectingPartyOfElements,
       // Elements go through the element slot, not `privateDi.inject`: entry
       // wrappers (once-per-operation hooks) must not re-fire per element,
       // while injection decorators still apply per element.
@@ -128,9 +151,37 @@ export default containerId => {
 
   const getApplicableDecorators = getApplicableDecoratorsFor({
     injectMany: nonDecoratedPrivateInjectMany,
+    getInject: () => nonDecoratedPrivateInject,
     injectablesByInjectionToken,
     getInjectionTokenOf,
+    scopeBinding,
   });
+
+  // The callbacks of registration or deregistration that the injectable is
+  // within the scope of: for a contribution to a token bound to scope, which
+  // is told of to no other.
+  const getCallbacksThereFor = (callbackToken, injectable) => {
+    const registered = injectablesByInjectionToken.get(callbackToken);
+    const callbacks = [];
+
+    if (!registered) {
+      return callbacks;
+    }
+
+    for (const callback of registered) {
+      if (scopeBinding.isThereFor(injectable, callback)) {
+        callbacks.push(
+          nonDecoratedPrivateInject({
+            alias: callback,
+            instantiationParameters: [],
+            injectingInjectable: callbackToken,
+          }),
+        );
+      }
+    }
+
+    return callbacks;
+  };
 
   const getGlobalInstantiationCallback = () =>
     composedGlobalInstantiationCallback;
@@ -206,7 +257,7 @@ export default containerId => {
   };
 
   const nonDecoratedPrivateInjectUnknownMeta = privateInjectFor({
-    getRelatedInjectables,
+    getInjectablesToInject,
     injectableSet,
     alreadyInjected,
     overridingInjectables,
@@ -236,6 +287,8 @@ export default containerId => {
   const withInjectionDecorators = withInjectionDecoratorsFor({
     decoratorCache,
     getApplicableDecorators,
+    targetIsBoundToScope: scopeBinding.targetIsBoundToScope,
+    injectingPartyOfElements,
   });
 
   // Injection decorators apply only on the per-injectable inject path.
@@ -253,6 +306,7 @@ export default containerId => {
   const withPreInjectCallbacks = withPreInjectCallbacksFor({
     decoratorCache,
     getApplicableDecorators,
+    targetIsBoundToScope: scopeBinding.targetIsBoundToScope,
   });
 
   const withPreInjectCallbacksForInject = withPreInjectCallbacks('inject');
@@ -353,6 +407,7 @@ export default containerId => {
   });
 
   const rawRegisterSingle = registerSingleFor({
+    canBeSeenTogether: scopeBinding.canBeSeenTogether,
     injectableSet,
     namespacedIdByInjectableMap,
     instancesByInjectableMap,
@@ -427,6 +482,7 @@ export default containerId => {
     syncInjectWiring,
     getInjectionTokenOf,
     forgetInjectionTokenOf,
+    getCallbacksThereFor,
   });
 
   const privateRegister = registerFor({
@@ -435,6 +491,7 @@ export default containerId => {
     getApplicableDecorators,
     resolveInjectionTokenOf,
     getInjectionTokenOf,
+    getCallbacksThereFor,
   });
 
   const earlyOverride = earlyOverrideFor({
@@ -572,8 +629,17 @@ export default containerId => {
     },
 
     purgeAllButOverrides,
-    hasRegistrations: alias => !!getRelatedInjectables(alias).length,
-    getNumberOfRegistrations: alias => getRelatedInjectables(alias).length,
+    // For a token bound to scope, what is there for the container: these are
+    // shared by everything injecting, and know no scope.
+    hasRegistrations: alias =>
+      alias.boundToScope === true
+        ? getVisibleInjectables(alias, rootInjectable).length > 0
+        : !!getRelatedInjectables(alias).length,
+
+    getNumberOfRegistrations: alias =>
+      alias.boundToScope === true
+        ? getVisibleInjectables(alias, rootInjectable).length
+        : getRelatedInjectables(alias).length,
 
     registeredInScopeOf: (scopeInjectable, alias) =>
       getRelatedInjectables(alias).some(
@@ -725,6 +791,7 @@ export default containerId => {
       injectablesByInjectionToken,
       namespacedIdByInjectableMap,
       overridingInjectables,
+      getVisibleInjectables,
     }),
 
     registeredInLocalScopeSubtree: alias =>

@@ -338,7 +338,7 @@ Instantiating the owner is only how its `di` is obtained; the scope keeps workin
 Key properties:
 
 - **The namespaced id.** A scoped registration's id becomes `<owner-id>:<own-id>`, nesting one segment per level — an injectable registered by a scope that was itself registered by a scope reads `outer:inner:own-id`. The container's id is not part of it. That namespaced id is what appears in `meta.id` from `injectManyWithMeta`, in `di.getNumberOfInstances()` keys, in `di.validate()` reports, and in error messages naming the injecting party.
-- **No isolation of resolution.** This is the part worth being precise about: a scope affects identity, the registration tree and the `registeredInLocalScope*` queries — nothing else. Registrations are container-global, so a scoped injectable is injectable from the root container and from sibling scopes, `injectMany` on a token picks up implementations registered in any scope, and code inside a scope injects container-level things normally. The crispest statement of this is that `di.hasRegistrations(someToken)` is `true` for a scope-registered implementation while `di.registeredInLocalScope(someToken)` is `false`.
+- **No isolation of resolution**, except for a token [bound to scope](#injection-tokens-bound-to-scope). This is the part worth being precise about: a scope affects identity, the registration tree and the `registeredInLocalScope*` queries — nothing else. Registrations are container-global, so a scoped injectable is injectable from the root container and from sibling scopes, `injectMany` on a token picks up implementations registered in any scope, and code inside a scope injects container-level things normally. The crispest statement of this is that `di.hasRegistrations(someToken)` is `true` for a scope-registered implementation while `di.registeredInLocalScope(someToken)` is `false`.
 - **Uniqueness is per namespaced id.** Two different scopes may each register an injectable with the same bare id. Registering the same id twice *within* one scope throws `Tried to register multiple injectables for ID "some-scope:some-id"`.
 - **Deregistration cascades.** Deregistering the owner deregisters everything its scope registered, to any depth, purging their instances on the way. Afterwards the same injectable objects can be registered again, in the same scope or elsewhere, and take a freshly computed namespaced id.
 - **Querying a scope.** `di.registeredInLocalScope(alias)` asks whether something matching `alias` was registered *directly* by this scope; `di.registeredInLocalScopeSubtree(alias)` asks whether it was registered anywhere below it, at any depth. Both exist on the container, where the scope in question is the container itself — note that `registeredInLocalScopeSubtree` on the container is therefore equivalent to `hasRegistrations`, everything being in the container's subtree.
@@ -377,7 +377,7 @@ const bookmarkHotbarItemInjectable = getInjectable2({
 
 - **`di.purge` means two different things.** On the container it purges instances globally. On the `di` inside an `instantiate` it is restricted to the scope: the owner's own instances and those of the injectables it registered directly, and it throws `Tried to purge "some-id" from "some-owner", but it is not within its registration context tree.` for anything else. Neither form removes registrations — only instances.
 - **Footgun: a scope belongs to the injectable, not to the instance.** The owner's identity is the injectable object, so a `transient` or `keyedSingleton` owner does not get a fresh scope per instantiation. Its second instantiation re-runs the same `di.register` calls and throws `Tried to register same injectable multiple times: "some-owner:some-id"`. The same happens after `di.purge` of a singleton owner, since purging drops the instance but keeps the registrations, so re-injecting re-runs `instantiate`. Scopes are a structural mechanism for features, not a per-instance one.
-- **Footgun: cardinality bounds are container-wide.** Two scopes cannot each register their own implementation of a token declared `one` or `zero-or-one`; the second registration is rejected regardless of which scope it is in.
+- **Footgun: cardinality bounds are container-wide.** Two scopes cannot each register their own implementation of a token declared `one` or `zero-or-one`; the second registration is rejected regardless of which scope it is in. A token [bound to scope](#injection-tokens-bound-to-scope) is the exception: its bound is counted per scope.
 
 #### Composite keys of keyed singletons
 Sometimes a single parameter is not enough to uniquely identify an instance of a `keyedSingleton` injectable. For that, a composite key can be used.
@@ -671,6 +671,67 @@ di.inject(handlerToken.for("click"));   // the click handler
 
 - **Resolved per call.** The factories returned by `injectMany2` and `injectMaybe2` re-resolve on every invocation, so an implementation registered later starts being returned, and one deregistered stops being.
 - **Footgun.** `injectMaybe2` cannot distinguish "nothing registered" from "the implementation returned `undefined`". If that difference matters, return a wrapper the implementation can fill.
+
+#### Injection tokens bound to scope
+
+A token created with `boundToScope: true` is resolved by [scope](#scopes): a contribution to it is there only for what is registered in the scope that contributed it, or in a scope within that one. The container is the outermost scope, so what the container contributes is there for everything.
+
+This is for handing each scope its own implementation of the same contract, without the scope saying which one it wants. Whatever registers the scopes puts one implementation into each, and code in a scope injects the token as it would any other:
+
+```ts
+const sendRequestToken = getInjectionToken2<{ singleFactory: () => SendRequest }>({
+  id: "send-request",
+  cardinality: "one",
+  boundToScope: true,
+})();
+
+// Registered into each plugin's scope by whatever loads the plugins, closing
+// over what it knows of the plugin. A fresh injectable for each scope.
+const getSendRequestOf = (plugin: Plugin) =>
+  getInjectable2({
+    id: "send-request",
+    instantiate: () => () => (request) => sendAs(plugin.name, request),
+    injectionToken: sendRequestToken,
+  });
+
+// In a plugin. It gets the implementation of its own scope, and has no way to
+// name another's.
+const somePluginInjectable = getInjectable2({
+  id: "some-plugin-functionality",
+  consumptions: [sendRequestToken],
+  instantiate: (di) => () => di.inject(sendRequestToken)(),
+});
+```
+
+Key properties:
+
+- **Cardinality is counted over what is there for the party injecting.** Each of two scopes beside each other can contribute its own implementation of a `one` token. A scope and a scope within it cannot, nor can a scope and the container: something would see both, so the second registration is rejected, as it is for any token. With `zero-or-many`, a consumer gets the contributions of the container, of its scope and of every scope its scope is within, in the order they were registered.
+- **From outside, it is as if nothing were registered.** Injecting a `one` token from where no contribution is there for you throws `Tried to inject non-registered injectable`, `injectMany` gives an empty array, and [`di.validate()`](#divalidate) reports a consumer that nothing is there for. This is what keeps a `one` token meaningful when several scopes each contribute one.
+- **Resolution follows where the consumer is registered, never who called it.** A singleton registered in the container that injects the token gets what is there for the container, whichever scope's code asked for the singleton. Whatever injects on behalf of a scope has to be registered in that scope.
+- **A `.for()` child is bound when its family is.**
+- **Decorators and callbacks follow scope too**, when they target the token or a contribution to it, by token, by injectable or by tag. One registered in a scope applies only within that scope; one registered in the container applies to all.
+  - Decorators of instantiation, registration and deregistration, and callbacks of instance purge, follow the scope of the contribution: a scope can decorate its own contribution, not another scope's.
+  - Decorators of injection and pre-inject callbacks follow the scope of the party injecting: a scope sees and alters only what its own code injects.
+  - Callbacks of registration and deregistration, which target nothing, are told of a contribution only when it is registered within their scope. They are told of everything else as before.
+- **Reactive injects take the `di` of the injecting party.** The injected `computedInjectMany` family of `@ogre-tools/injectable-extension-for-mobx` injects from an injectable of the container, for whoever calls it, so it refuses a token bound to scope. Use `computedInjectManyForBound2(di, someToken)`, `computedInjectMaybeForBound2(di, someToken)` or their `WithMeta` variants instead, with the `di` your `instantiate` was given. Each returns a function to call for the value, which observes registrations and deregistrations when called in a reactive context, and a token you did not declare as a consumption is refused as for any inject of your own.
+
+```ts
+const somePluginInjectable = getInjectable2({
+  id: "some-plugin-functionality",
+  consumptions: [someTokenBoundToScope],
+
+  instantiate: (di) => {
+    const getContributions = computedInjectManyForBound2(di, someTokenBoundToScope);
+
+    return () => computed(() => getContributions().length);
+  },
+});
+```
+
+- **The hooks of `@ogre-tools/injectable-react` refuse a token bound to scope.** `useInject` and `useInject2` inject from the container given to the React context, which is in no scope. Inject the token in an injectable registered in the scope, and inject that injectable with the hook.
+- **`di.hasRegistrations` and `di.getNumberOfRegistrations` answer for the container**, wherever they are called from: they are shared by everything and know no scope. Use `injectMany` or `injectMaybe` to find out what is there for you.
+- **Injecting a contribution by reference is not affected.** Binding is about resolving the token. Whoever holds the injectable itself can inject it from anywhere, which is how tests and the code that registered it reach it.
+- **It is not a security boundary on its own.** Code that can reach the container, or another scope's injectables, can still reach what is in them. It makes the right implementation the only one a scope is handed, not the only one it could obtain.
 
 #### Consumptions — declaring what an injectable may inject
 

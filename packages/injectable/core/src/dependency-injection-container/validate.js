@@ -11,6 +11,7 @@ export const validateFor =
     injectablesByInjectionToken,
     namespacedIdByInjectableMap,
     overridingInjectables,
+    getVisibleInjectables,
   }) =>
   () => {
     const verifiedIds = [];
@@ -56,11 +57,17 @@ export const validateFor =
         // The index holds every registration made against the token or any of
         // its `.for()` derivatives, which is how a general-token declaration
         // is satisfied by an implementation of one of its specific tokens.
-        const registered = injectablesByInjectionToken.get(consumption);
+        //
+        // A token bound to scope is satisfied only by what is there for the
+        // injectable consuming it.
+        const numberOfRegistered =
+          consumption.boundToScope === true
+            ? getVisibleInjectables(consumption, injectable).length
+            : injectablesByInjectionToken.get(consumption)?.size ?? 0;
 
         // Only the lower bound is checked here: the upper bound cannot be
         // exceeded, since registering rejects the second implementation.
-        if (registered === undefined || registered.size === 0) {
+        if (numberOfRegistered === 0) {
           violations.push(
             `Injectable "${namespacedId}" consumes injection token "${consumption.id}" with cardinality "${cardinality}", but it has no registrations.`,
           );

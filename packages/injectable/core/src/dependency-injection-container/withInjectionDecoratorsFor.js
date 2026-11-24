@@ -1,8 +1,14 @@
 import flow from './fastFlow';
+import isInjectionToken from '../getInjectionToken/isInjectionToken';
 import { injectionDecoratorToken } from './tokens';
 
 export const withInjectionDecoratorsFor =
-  ({ decoratorCache, getApplicableDecorators }) =>
+  ({
+    decoratorCache,
+    getApplicableDecorators,
+    targetIsBoundToScope,
+    injectingPartyOfElements,
+  }) =>
   toBeDecorated =>
   ({ alias, instantiationParameters, injectingInjectable }) => {
     // When decoratorCache.injection is null, a decorator was registered or
@@ -15,6 +21,39 @@ export const withInjectionDecoratorsFor =
     let decorated = decoratorCache.injectionByAlias.get(alias);
 
     if (decorated === undefined) {
+      // What is bound to scope is decorated by who injects it, so nothing is
+      // remembered for the alias: every inject of it comes here. An element
+      // of an injectMany is injected with its token standing in, and the
+      // party that asked for the many is the one that is held.
+      if (targetIsBoundToScope(alias)) {
+        const decorators = getApplicableDecorators(
+          {
+            decoratorToken: injectionDecoratorToken,
+            target: alias,
+            injectingInjectable,
+          },
+          isInjectionToken(injectingInjectable)
+            ? injectingPartyOfElements.current
+            : injectingInjectable,
+        );
+
+        if (decorators.length === 0) {
+          return toBeDecorated({
+            alias,
+            instantiationParameters,
+            injectingInjectable,
+          });
+        }
+
+        return flow(...decorators)((...params) =>
+          toBeDecorated({
+            alias,
+            instantiationParameters: params,
+            injectingInjectable,
+          }),
+        )(...instantiationParameters);
+      }
+
       const decorators = getApplicableDecorators({
         decoratorToken: injectionDecoratorToken,
         target: alias,
