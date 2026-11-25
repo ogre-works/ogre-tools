@@ -900,7 +900,8 @@ Key properties:
 - **A member acts as the party whose `di` it is read from.** What it injects is injected as that party: a token that party did not declare in its [consumptions](#consumptions--declaring-what-an-injectable-may-inject) is refused, and a token [bound to scope](#injection-tokens-bound-to-scope) resolves to what is there for that party. This is what a helper that is itself injected cannot do, since it injects as its own injectable.
 - **A member can be taken off the `di`.** `const { injectUpperCased } = di` works, as it does for the `di`'s other members.
 - **Read from the container itself, a member is given the container**, spelled as the `di` of an injectable2 is: every way to inject returns a factory, and `scopeIds` is empty.
-- **Names cannot collide.** Registering throws for a mixin that is registered already, and for a member named as a member of the `di`, or of another mixin, already is. A mixin that is refused adds nothing.
+- **Names cannot collide.** Registering throws for a member named as a member of the `di`, or of another mixin, already is. A mixin that is refused adds nothing.
+- **Registering the same mixin again does nothing.** Mixins outlast `di.purgeAllButOverrides()`, so setup code that runs again after one, as in a test that starts its application again, can register its mixins with the rest.
 - **Costs nothing where it is not used.** The members live on what every `di` of the container shares, so making a `di` costs the same with no mixin as with many, and a member is called only when it is read.
 - **Typing.** The package that has a mixin declares its members on the `di`, by declaration merging:
 

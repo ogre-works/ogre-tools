@@ -261,11 +261,49 @@ describe('di-mixins', () => {
       ]);
     });
 
-    it('when the same mixin is registered again, throws', () => {
+    it('when the same mixin is registered again, does nothing', () => {
+      di.registerMixin(someMixin);
+
+      const someDependency = getInjectable2({
+        id: 'some-dependency',
+        instantiate: () => () => 'some-instance',
+      });
+
+      di.register(someDependency);
+
+      expect(di.someInject(someDependency)).toBe('injected: some-instance');
+    });
+
+    it('given everything but overrides is purged, when the same mixin is registered again, the member is still there', () => {
+      di.purgeAllButOverrides();
+
+      di.registerMixin(someMixin);
+
+      const someDependency = getInjectable2({
+        id: 'some-dependency',
+        instantiate: () => () => 'some-instance',
+      });
+
+      const someInjectable = getInjectable2({
+        id: 'some-injectable',
+        instantiate: di => () => di.someInject(someDependency),
+      });
+
+      di.register(someDependency, someInjectable);
+
+      expect(di.inject(someInjectable)).toBe('injected: some-instance');
+    });
+
+    it('when another mixin of the same id is registered, throws', () => {
+      const someOtherMixin = getDiMixin({
+        id: 'some-mixin',
+        members: { someInject: () => () => {} },
+      });
+
       expect(() => {
-        di.registerMixin(someMixin);
+        di.registerMixin(someOtherMixin);
       }).toThrow(
-        'Tried to register mixin "some-mixin" in container "some-container", but it is already registered.',
+        'Tried to register mixin "some-mixin" in container "some-container", but another mixin of that ID is already registered.',
       );
     });
 

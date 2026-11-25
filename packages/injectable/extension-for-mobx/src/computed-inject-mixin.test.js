@@ -617,6 +617,35 @@ describe('reactive injects as members of the di', () => {
     expect(someOtherDi.inject(someInjectable)).toBe('undefined');
   });
 
+  it('given everything but overrides is purged, when MobX is registered again, the members work', () => {
+    di.purgeAllButOverrides();
+
+    registerMobX(di);
+
+    const someToken = getInjectionToken2({
+      id: 'some-token',
+      cardinality: 'zero-or-many',
+    })();
+
+    const observed = [];
+
+    autorun(() => {
+      observed.push(di.computedInjectMany(someToken)());
+    });
+
+    runInAction(() => {
+      di.register(
+        getInjectable2({
+          id: 'some-contribution',
+          injectionToken: someToken,
+          instantiate: () => () => 'some-instance',
+        }),
+      );
+    });
+
+    expect(observed).toEqual([[], ['some-instance']]);
+  });
+
   it('when MobX is registered again, does not throw', () => {
     expect(() => {
       registerMobX(di);

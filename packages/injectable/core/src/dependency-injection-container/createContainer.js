@@ -269,6 +269,7 @@ export default containerId => {
   // same however many there are.
   const membersOfMixins = new Map();
   const idOfMixinByNameOfMember = new Map();
+  const registeredMixins = new Set();
   const ofContainer = { getScopedId, membersOfMixins };
 
   const nonDecoratedPrivateInjectUnknownMeta = privateInjectFor({
@@ -762,6 +763,13 @@ export default containerId => {
       );
     }
 
+    // Registering the same mixin again does nothing: mixins outlast a purge of
+    // the container, while whatever registers them with the rest of its setup,
+    // as a test that starts its application again does, comes by again.
+    if (registeredMixins.has(mixin)) {
+      return;
+    }
+
     const namesOfMembers = Object.keys(mixin.members);
 
     // Everything is checked before anything is added, so a mixin that is
@@ -771,7 +779,7 @@ export default containerId => {
 
       if (idOfOtherMixin === mixin.id) {
         throw new Error(
-          `Tried to register mixin "${mixin.id}" in container "${containerId}", but it is already registered.`,
+          `Tried to register mixin "${mixin.id}" in container "${containerId}", but another mixin of that ID is already registered.`,
         );
       }
 
@@ -791,6 +799,8 @@ export default containerId => {
         );
       }
     }
+
+    registeredMixins.add(mixin);
 
     for (const name of namesOfMembers) {
       const member = mixin.members[name];

@@ -112,9 +112,9 @@ export interface DiContainer extends DiContainerForInjection {
 
   // Gives every `di` of this container the members of the mixin: its own,
   // and the `di` each injectable2 is instantiated with, those already made
-  // included. Only the container registers mixins. Throws for a mixin
-  // registered already, and for a member named as a member of the `di`, or
-  // of another mixin, already is.
+  // included. Only the container registers mixins. Registering the same mixin
+  // again does nothing. Throws for a member named as a member of the `di`,
+  // or of another mixin, already is.
   registerMixin(mixin: DiMixin<any>): void;
 
   // Wraps every instantiation in this container. Returns a disposer;
