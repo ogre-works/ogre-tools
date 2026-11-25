@@ -19,6 +19,7 @@ import isInjectableBunch from './src/getInjectableBunch/isInjectableBunch';
 import toFlatInjectables from './src/dependency-injection-container/toFlatInjectables';
 import { getCompositeKey } from './src/getCompositeKey/getCompositeKey';
 
+export { getDiMixin } from './src/getDiMixin/getDiMixin';
 export { getTypedSpecifier } from './src/getInjectionToken/getTypedSpecifier';
 export { injectionTokenTag } from './src/getInjectionToken/injectionTokenTag';
 

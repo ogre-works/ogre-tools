@@ -110,6 +110,13 @@ export interface DiContainer extends DiContainerForInjection {
 
   getNumberOfInstances: () => Record<string, number>;
 
+  // Gives every `di` of this container the members of the mixin: its own,
+  // and the `di` each injectable2 is instantiated with, those already made
+  // included. Only the container registers mixins. Throws for a mixin
+  // registered already, and for a member named as a member of the `di`, or
+  // of another mixin, already is.
+  registerMixin(mixin: DiMixin<any>): void;
+
   // Wraps every instantiation in this container. Returns a disposer;
   // callbacks compose, first added outermost.
   addGlobalInstantiationCallback: (cb: GlobalInstantiationCallback) => () => void;
@@ -128,6 +135,46 @@ export type GlobalInstantiationCallback = <InjectionInstance, InstantiationParam
   instantiate: (di: DiContainerForGlobalInstantiationCallback, ...params: InstantiationParams) => InjectionInstance,
   params: InstantiationParams
 ) => InjectionInstance;
+
+// ---- Mixins of the di ----
+//
+// More members for the `di` an injectable2 is instantiated with: typically
+// ways to inject that the core does not have, such as reactive ones.
+//
+// A member is a function of the `di` it is reached through, called when the
+// member is read, and what it returns is what reading the member gives. So a
+// member acts as the party whose `di` it is: what it injects is injected as
+// that party, and a token that party did not declare as a consumption is
+// refused, as for any inject of its own.
+//
+// A mixin does nothing until a container registers it with
+// `di.registerMixin(someMixin)`. Its members are typed by the package that
+// has the mixin, by declaring them on `ConsumptionDi` (and `DiContainer`, for
+// the container's own `di`):
+//
+//   declare module '@ogre-tools/injectable' {
+//     interface ConsumptionDi<Cons extends Consumption = never> {
+//       someInject: <F extends Factory>(alias: Consumable<Cons> & Alias2<F>) => F;
+//     }
+//   }
+//
+// The types are there wherever that package is part of the program, also for
+// a container that did not register the mixin: there the member is
+// `undefined`, and calling it throws.
+export type DiMixinMember = (di: DiContainerForInjection2) => unknown;
+
+export interface DiMixin<
+  Members extends Record<string, DiMixinMember> = Record<string, DiMixinMember>,
+> {
+  readonly id: string;
+  readonly members: Members;
+  readonly aliasType: 'di-mixin';
+}
+
+export function getDiMixin<Members extends Record<string, DiMixinMember>>(options: {
+  id: string;
+  members: Members;
+}): DiMixin<Members>;
 
 export type Instantiate<InjectionInstance, InstantiationParam = void> = (di: DiContainerForInjection, param: InstantiationParam) => InjectionInstance;
 

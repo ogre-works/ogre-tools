@@ -178,8 +178,8 @@ export const registerSingleFor = ({
     }
 
     // A registration decorator may hand in an injectable the batch never saw,
-    // so the token is resolved here too; resolving twice is harmless.
-    resolveInjectionTokenOf(injectable, injectionContext);
+    // so the token is resolved here too; one resolved already is left as is.
+    resolveInjectionTokenOf(injectable, injectionContext, true);
 
     const injectionToken = getInjectionTokenOf(injectable);
 

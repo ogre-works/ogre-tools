@@ -104,6 +104,36 @@ describe('injection-token-resolved-from-scope', () => {
     });
   });
 
+  it('when registered, the resolver is called once', () => {
+    const resolverMock = jest.fn(() => someToken.for('some-specifier'));
+
+    di.register(
+      getInjectable2({
+        id: 'some-injectable',
+        instantiate: () => () => 'irrelevant',
+        injectionToken: resolverMock,
+      }),
+    );
+
+    expect(resolverMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('given registered, deregistered and registered again, the resolver is called once for each registration', () => {
+    const resolverMock = jest.fn(() => someToken.for('some-specifier'));
+
+    const someInjectable = getInjectable2({
+      id: 'some-injectable',
+      instantiate: () => () => 'irrelevant',
+      injectionToken: resolverMock,
+    });
+
+    di.register(someInjectable);
+    di.deregister(someInjectable);
+    di.register(someInjectable);
+
+    expect(resolverMock).toHaveBeenCalledTimes(2);
+  });
+
   it('given nested scopes, resolves with every scope id, outermost first', () => {
     const someInnerScopeInjectable = getInjectable2({
       id: 'some-inner-scope',

@@ -18,10 +18,23 @@ export const injectionTokenResolutionFor = ({
   const getScopedId = getScopedIdFor(injectableAndRegistrationContext);
   const resolvedTokenByInjectable = new WeakMap();
 
-  const resolveInjectionTokenOf = (injectable, registrationContext) => {
+  const resolveInjectionTokenOf = (
+    injectable,
+    registrationContext,
+    unlessResolvedAlready = false,
+  ) => {
     const resolver = injectable.injectionToken;
 
     if (!isInjectionTokenResolver(resolver)) {
+      return;
+    }
+
+    // Resolved once for a registration: registering asks twice, when it sorts
+    // what it was given and when it registers each, and a resolver is the
+    // author's code, which should not have to be written to be called twice.
+    // The first of the two always resolves, so that a registration that was
+    // refused before leaves nothing behind for this one.
+    if (unlessResolvedAlready && resolvedTokenByInjectable.has(injectable)) {
       return;
     }
 

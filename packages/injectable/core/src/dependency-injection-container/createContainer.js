@@ -1,4 +1,9 @@
-import { privateInjectFor } from './privateInjectFor';
+import {
+  privateInjectFor,
+  makeNameAMemberOfMinimalDi2,
+  namesOfMinimalDi2,
+} from './privateInjectFor';
+import { diMixinSymbol } from '../getDiMixin/getDiMixin';
 import { withInjectionDecoratorsFor } from './withInjectionDecoratorsFor';
 import { privateInjectManyFor as nonDecoratedPrivateInjectManyFor } from './privateInjectManyFor';
 import { registerFor, registerSingleFor } from './register';
@@ -256,6 +261,16 @@ export default containerId => {
     return toBeCalled(args);
   };
 
+  // What every `di` of an injectable2 of this container is given to keep,
+  // for the getters it shares with the `di`s of every container: the scope
+  // walk, and the members of the mixins this container has registered, by
+  // name. Registering a mixin adds to the latter, which gives its members to
+  // each such `di`, those already made included, and making a `di` costs the
+  // same however many there are.
+  const membersOfMixins = new Map();
+  const idOfMixinByNameOfMember = new Map();
+  const ofContainer = { getScopedId, membersOfMixins };
+
   const nonDecoratedPrivateInjectUnknownMeta = privateInjectFor({
     getInjectablesToInject,
     injectableSet,
@@ -272,6 +287,7 @@ export default containerId => {
     getNamespacedId,
     getScopedId,
     getApplicableDecorators,
+    ofContainer,
     getGlobalInstantiationCallback,
   });
 
@@ -707,8 +723,94 @@ export default containerId => {
       injectingInjectable: rootInjectable,
     });
 
+  // What a member of a mixin is given when it is read from the container
+  // itself: the container, spelled as the `di` of an injectable2 is, with
+  // every way to inject returning a factory. Made when first needed.
+  let rootDiForMixins;
+
+  const getRootDiForMixins = () => {
+    if (rootDiForMixins === undefined) {
+      rootDiForMixins = {
+        register: publicDi.register,
+        deregister: publicDi.deregister,
+        sourceNamespace: undefined,
+        hasRegistrations: publicDi.hasRegistrations,
+        getNumberOfRegistrations: publicDi.getNumberOfRegistrations,
+        getNumberOfInstances: publicDi.getNumberOfInstances,
+        purge: publicDi.purge,
+        registeredInLocalScope: publicDi.registeredInLocalScope,
+        registeredInLocalScopeSubtree: publicDi.registeredInLocalScopeSubtree,
+        id: containerId,
+        scopeIds: [],
+        scopedId: [],
+        inject: publicDi.inject2,
+        injectMany: publicDi.injectMany2,
+        injectMaybe: publicDi.injectMaybe2,
+        injectWithMeta: publicDi.injectWithMeta2,
+        injectManyWithMeta: publicDi.injectManyWithMeta2,
+        injectMaybeWithMeta: publicDi.injectMaybeWithMeta2,
+      };
+    }
+
+    return rootDiForMixins;
+  };
+
+  const registerMixin = mixin => {
+    if (mixin?.aliasType !== diMixinSymbol) {
+      throw new Error(
+        `Tried to register a mixin in container "${containerId}", but what was given is not a mixin. Create one with "getDiMixin".`,
+      );
+    }
+
+    const namesOfMembers = Object.keys(mixin.members);
+
+    // Everything is checked before anything is added, so a mixin that is
+    // refused leaves nothing of itself behind.
+    for (const name of namesOfMembers) {
+      const idOfOtherMixin = idOfMixinByNameOfMember.get(name);
+
+      if (idOfOtherMixin === mixin.id) {
+        throw new Error(
+          `Tried to register mixin "${mixin.id}" in container "${containerId}", but it is already registered.`,
+        );
+      }
+
+      if (idOfOtherMixin !== undefined) {
+        throw new Error(
+          `Tried to register mixin "${mixin.id}" in container "${containerId}", but its member "${name}" is already a member of mixin "${idOfOtherMixin}".`,
+        );
+      }
+
+      if (
+        namesOfMinimalDi2.has(name) ||
+        name in Object.prototype ||
+        name in publicDi
+      ) {
+        throw new Error(
+          `Tried to register mixin "${mixin.id}" in container "${containerId}", but its member "${name}" is already a member of the di.`,
+        );
+      }
+    }
+
+    for (const name of namesOfMembers) {
+      const member = mixin.members[name];
+
+      idOfMixinByNameOfMember.set(name, mixin.id);
+
+      membersOfMixins.set(name, member);
+
+      makeNameAMemberOfMinimalDi2(name);
+
+      Object.defineProperty(publicDi, name, {
+        get: () => member(getRootDiForMixins()),
+      });
+    }
+  };
+
   const publicDi = {
     ...privateDi,
+
+    registerMixin,
 
     // Wraps every instantiation in this container, for cross-cutting concerns
     // that have no single target to hang off — adding context to a thrown

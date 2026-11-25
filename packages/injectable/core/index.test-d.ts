@@ -4326,3 +4326,39 @@ expectError(
     boundToScope: "yes",
   })(),
 );
+
+// --- Mixins of the di ---
+import { getDiMixin, type DiMixin, type DiMixinMember } from '.';
+
+{
+  const someMixin = getDiMixin({
+    id: 'some-mixin',
+
+    members: {
+      // A member is given a di that injects anything, as the party it is read from.
+      someMember: di => (alias: Injectable2<() => string>) => di.inject(alias)(),
+    },
+  });
+
+  expectAssignable<DiMixin<{ someMember: DiMixinMember }>>(someMixin);
+
+  // Only a container registers mixins.
+  expectType<void>(createContainer('some-container').registerMixin(someMixin));
+
+  // A member is a function of the di.
+  expectError(getDiMixin({ id: 'some-mixin', members: { someMember: 'not-a-function' } }));
+
+  // What is registered is a mixin.
+  expectError(createContainer('some-container').registerMixin({ id: 'some-mixin' }));
+
+  getInjectable2({
+    id: 'some-injectable-that-would-register-a-mixin',
+
+    instantiate: di => {
+      // @ts-expect-error -- the di of an injectable does not register mixins.
+      di.registerMixin(someMixin);
+
+      return () => undefined;
+    },
+  });
+}

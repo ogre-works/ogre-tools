@@ -33,6 +33,7 @@ export const privateInjectFor =
     getNamespacedId,
     getScopedId,
     getApplicableDecorators,
+    ofContainer,
     getGlobalInstantiationCallback,
   }) =>
   ({ withMeta }) =>
@@ -144,6 +145,7 @@ export const privateInjectFor =
       getScopedId,
       getApplicableDecorators,
       checkForNonMaybeCardinality,
+      ofContainer,
       getGlobalInstantiationCallback(),
     );
 
@@ -164,17 +166,15 @@ const createMinimalDi = (
   namespacedIdByInjectableMap,
   getScopedId,
   checkForNonMaybeCardinality,
+  ofContainer,
 ) => {
   // Closure-captured methods are fixed up-front (the shared ones plus
   // inject*), so user code can detach them — `const { register } = di;
-  // register(...)` and similar patterns appear in tests. A
-  // class-with-prototype dispatcher would be cheaper to allocate but loses
-  // that detach-friendly behavior.
+  // register(...)` and similar patterns appear in tests.
   //
-  // Both shapes below are written out as object literals rather than spread
-  // from a shared object: spreading an object that has a getter takes V8's
-  // slow path, which made building this object several times as costly as
-  // the literal, once per instantiation.
+  // The v1 shape below is an object literal. The v2 shape is made by a
+  // constructor, in `createMinimalDi2ClassFor`: keep the lists of the members
+  // the two share in step.
   const register = (...injectables) => {
     di.register({
       injectables,
@@ -223,95 +223,22 @@ const createMinimalDi = (
     // V2 minimalDi: inject/injectMany/etc are factory-returning. Each method
     // is inlined directly against `di` (no minimalInject* intermediary) so
     // we don't allocate four extra closures per minimalDi just to forward.
-    return {
-      // Shared with the v1 shape below, down to registeredInLocalScopeSubtree:
-      // keep the two lists in step.
+    // The `di` of an injectable2 is made by a constructor, so that the
+    // members of mixins, which are on its prototype, are there without
+    // anything being done here for each instantiation.
+    return new MinimalDi2(
+      di,
+      ofContainer,
       register,
       deregister,
       sourceNamespace,
-      hasRegistrations: di.hasRegistrations,
-      getNumberOfRegistrations: di.getNumberOfRegistrations,
-      getNumberOfInstances: di.getNumberOfInstances,
       purge,
       registeredInLocalScope,
       registeredInLocalScopeSubtree,
-
-      // The identity of what is being instantiated, for instantiate-code
-      // shared across injectables (decorators, reusable factories). `id` is a
-      // plain read; the scope pair walks the registration tree per read,
-      // hence getters.
-      id: injectableToBeInstantiated.id,
-
-      get scopeIds() {
-        const ids = getScopedId(registeredInjectable);
-
-        ids.pop();
-
-        return ids;
-      },
-
-      get scopedId() {
-        return getScopedId(registeredInjectable);
-      },
-
-      inject:
-        alias =>
-        (...params) =>
-          di.inject({
-            alias,
-            instantiationParameters: params,
-            injectingInjectable: injectableToBeInstantiated,
-          }),
-
-      injectMany:
-        alias =>
-        (...params) =>
-          di.injectMany({
-            alias,
-            instantiationParameters: params,
-            injectingInjectable: injectableToBeInstantiated,
-          }),
-
-      injectMaybe: alias => {
-        checkForNonMaybeCardinality(alias, injectableToBeInstantiated);
-
-        return (...params) =>
-          di.injectMany({
-            alias,
-            instantiationParameters: params,
-            injectingInjectable: injectableToBeInstantiated,
-          })[0];
-      },
-
-      injectWithMeta:
-        alias =>
-        (...params) =>
-          di.injectWithMeta({
-            alias,
-            instantiationParameters: params,
-            injectingInjectable: injectableToBeInstantiated,
-          }),
-
-      injectManyWithMeta:
-        alias =>
-        (...params) =>
-          di.injectManyWithMeta({
-            alias,
-            instantiationParameters: params,
-            injectingInjectable: injectableToBeInstantiated,
-          }),
-
-      injectMaybeWithMeta: alias => {
-        checkForNonMaybeCardinality(alias, injectableToBeInstantiated);
-
-        return (...params) =>
-          di.injectManyWithMeta({
-            alias,
-            instantiationParameters: params,
-            injectingInjectable: injectableToBeInstantiated,
-          })[0];
-      },
-    };
+      injectableToBeInstantiated,
+      registeredInjectable,
+      checkForNonMaybeCardinality,
+    );
   }
 
   // V1 minimalDi: inject/injectMany/etc return instances directly.
@@ -451,6 +378,7 @@ const getInstance = (
   getScopedId,
   getApplicableDecorators,
   checkForNonMaybeCardinality,
+  ofContainer,
   globalInstantiationCallback,
 ) => {
   const cacheKey =
@@ -479,6 +407,7 @@ const getInstance = (
       namespacedIdByInjectableMap,
       getScopedId,
       checkForNonMaybeCardinality,
+      ofContainer,
     );
 
     const newInstance = instantiate(
@@ -507,6 +436,7 @@ const getInstance = (
       namespacedIdByInjectableMap,
       getScopedId,
       checkForNonMaybeCardinality,
+      ofContainer,
     );
 
     return instantiate(
@@ -541,6 +471,7 @@ const getInstance = (
         namespacedIdByInjectableMap,
         getScopedId,
         checkForNonMaybeCardinality,
+        ofContainer,
       );
 
       const newInstance = instantiate(
@@ -567,6 +498,7 @@ const getInstance = (
     namespacedIdByInjectableMap,
     getScopedId,
     checkForNonMaybeCardinality,
+    ofContainer,
   );
 
   const instanceKey = injectableToBeInstantiated.lifecycle.getInstanceKey(
@@ -619,4 +551,182 @@ const getInstance = (
   }
 
   return newInstance;
+};
+
+// What a `di` keeps under keys of its own, for the getters on the prototype,
+// which every `di` shares: the injectable as it was registered, for its
+// identity, and what is of its container, for the scope walk and the mixins.
+const registeredInjectableKey = Symbol('registered-injectable');
+const ofContainerKey = Symbol('of-container');
+
+// The names a `di` of an injectable2 has of its own, which a mixin cannot
+// take.
+export const namesOfMinimalDi2 = new Set([
+  'register',
+  'deregister',
+  'sourceNamespace',
+  'hasRegistrations',
+  'getNumberOfRegistrations',
+  'getNumberOfInstances',
+  'purge',
+  'registeredInLocalScope',
+  'registeredInLocalScopeSubtree',
+  'id',
+  'scopeIds',
+  'scopedId',
+  'inject',
+  'injectMany',
+  'injectMaybe',
+  'injectWithMeta',
+  'injectManyWithMeta',
+  'injectMaybeWithMeta',
+]);
+
+// The constructor of the `di` an injectable2 is instantiated with. One, with
+// one prototype, for every container: were there one for each, the `di`s of
+// different containers would differ in shape, and code reading `di.inject`
+// that had seen several containers, as code under test has, would read it
+// the slow way.
+//
+// A constructor instead of an object literal for two reasons. The two getters
+// of identity are on the prototype, shared, where a literal defined them anew
+// for each `di`, which made up about half of what making one cost. And the
+// members of mixins are getters on that same prototype, so a `di` has them
+// without being given them.
+//
+// V2 minimalDi: inject/injectMany/etc are factory-returning. Each method is
+// written directly against `di` (no minimalInject* intermediary) so we don't
+// allocate extra closures per minimalDi just to forward.
+export function MinimalDi2(
+  di,
+  ofContainer,
+  register,
+  deregister,
+  sourceNamespace,
+  purge,
+  registeredInLocalScope,
+  registeredInLocalScopeSubtree,
+  injectableToBeInstantiated,
+  registeredInjectable,
+  checkForNonMaybeCardinality,
+) {
+  // Shared with the v1 shape, down to registeredInLocalScopeSubtree: keep the
+  // two lists in step.
+  this.register = register;
+  this.deregister = deregister;
+  this.sourceNamespace = sourceNamespace;
+  this.hasRegistrations = di.hasRegistrations;
+  this.getNumberOfRegistrations = di.getNumberOfRegistrations;
+  this.getNumberOfInstances = di.getNumberOfInstances;
+  this.purge = purge;
+  this.registeredInLocalScope = registeredInLocalScope;
+  this.registeredInLocalScopeSubtree = registeredInLocalScopeSubtree;
+
+  // The identity of what is being instantiated, for instantiate-code shared
+  // across injectables (decorators, reusable factories). `id` is a plain
+  // read; the scope pair walks the registration tree per read, hence getters,
+  // on the prototype below.
+  this.id = injectableToBeInstantiated.id;
+  this[registeredInjectableKey] = registeredInjectable;
+  this[ofContainerKey] = ofContainer;
+
+  this.inject =
+    alias =>
+    (...params) =>
+      di.inject({
+        alias,
+        instantiationParameters: params,
+        injectingInjectable: injectableToBeInstantiated,
+      });
+
+  this.injectMany =
+    alias =>
+    (...params) =>
+      di.injectMany({
+        alias,
+        instantiationParameters: params,
+        injectingInjectable: injectableToBeInstantiated,
+      });
+
+  this.injectMaybe = alias => {
+    checkForNonMaybeCardinality(alias, injectableToBeInstantiated);
+
+    return (...params) =>
+      di.injectMany({
+        alias,
+        instantiationParameters: params,
+        injectingInjectable: injectableToBeInstantiated,
+      })[0];
+  };
+
+  this.injectWithMeta =
+    alias =>
+    (...params) =>
+      di.injectWithMeta({
+        alias,
+        instantiationParameters: params,
+        injectingInjectable: injectableToBeInstantiated,
+      });
+
+  this.injectManyWithMeta =
+    alias =>
+    (...params) =>
+      di.injectManyWithMeta({
+        alias,
+        instantiationParameters: params,
+        injectingInjectable: injectableToBeInstantiated,
+      });
+
+  this.injectMaybeWithMeta = alias => {
+    checkForNonMaybeCardinality(alias, injectableToBeInstantiated);
+
+    return (...params) =>
+      di.injectManyWithMeta({
+        alias,
+        instantiationParameters: params,
+        injectingInjectable: injectableToBeInstantiated,
+      })[0];
+  };
+}
+
+const prototypeOfMinimalDi2 = {};
+
+Object.defineProperty(prototypeOfMinimalDi2, 'scopeIds', {
+  get() {
+    const ids = this[ofContainerKey].getScopedId(this[registeredInjectableKey]);
+
+    ids.pop();
+
+    return ids;
+  },
+});
+
+Object.defineProperty(prototypeOfMinimalDi2, 'scopedId', {
+  get() {
+    return this[ofContainerKey].getScopedId(this[registeredInjectableKey]);
+  },
+});
+
+MinimalDi2.prototype = prototypeOfMinimalDi2;
+
+// Makes a name a member of every `di` of an injectable2, read from the mixins
+// of the container the `di` is of: the prototype is shared by all containers,
+// and each has registered mixins of its own. In a container that has no
+// member of that name, reading it gives undefined, as for any name.
+//
+// A getter, calling the member with the `di` it is read from: the member then
+// acts as the party whose `di` that is, and can be taken off the `di` and
+// called later, as its other members can.
+export const makeNameAMemberOfMinimalDi2 = name => {
+  if (Object.prototype.hasOwnProperty.call(prototypeOfMinimalDi2, name)) {
+    return;
+  }
+
+  Object.defineProperty(prototypeOfMinimalDi2, name, {
+    get() {
+      const member = this[ofContainerKey].membersOfMixins.get(name);
+
+      return member === undefined ? undefined : member(this);
+    },
+  });
 };
