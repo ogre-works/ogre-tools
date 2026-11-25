@@ -117,7 +117,11 @@ export const privateInjectFor =
         existingInstance = stored;
       }
 
-      if (existingInstance) {
+      // Compared with undefined, not by truthiness: an instance can be
+      // anything, false, zero, an empty string or null included. Only
+      // `undefined` is not remembered: a factory that returns nothing is
+      // called again each time, which code written as an action relies on.
+      if (existingInstance !== undefined) {
         if (!withMeta) {
           return existingInstance;
         }
@@ -593,7 +597,7 @@ const getInstance = (
 
   const existingInstance = existingMap?.get(instanceCompositeKey);
 
-  if (existingInstance) {
+  if (existingInstance !== undefined) {
     return existingInstance;
   }
 
