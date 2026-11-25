@@ -8,6 +8,7 @@ import toFlatInjectables from './toFlatInjectables';
 import { LruCompositeMap } from '../composite-map/lru-composite-map';
 import { getRelatedTokens, isRelatedToToken } from './getRelatedTokens';
 import { invalidateRelatedInjectablesCache } from './getRelatedInjectablesFor';
+import { forgetScopesOfContributions } from './scopeBinding';
 import flow from './fastFlow';
 
 export const registerFor =
@@ -305,6 +306,10 @@ export const registerSingleFor = ({
 
       injectablesSet.add(injectable);
       invalidateRelatedInjectablesCache(injectablesSet);
+
+      if (token.boundToScope === true) {
+        forgetScopesOfContributions(injectablesSet);
+      }
     }
   };
 };

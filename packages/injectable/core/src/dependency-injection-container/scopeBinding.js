@@ -12,6 +12,16 @@ const EMPTY = Object.freeze([]);
 // binding of the family, so both are told by the one flag on the token.
 export const isBoundToScope = token => token?.boundToScope === true;
 
+// The contributions to a token bound to scope, by the scope that contributed
+// them, so that what is there for a consumer is found by walking the scopes
+// the consumer is within, not by asking each contribution. Built when first
+// asked for, and forgotten when a contribution comes or goes.
+const contributionsByScopeOfSet = new WeakMap();
+
+export const forgetScopesOfContributions = set => {
+  contributionsByScopeOfSet.delete(set);
+};
+
 export const scopeBindingFor = ({
   injectableAndRegistrationContext,
   injectablesByInjectionToken,
@@ -53,8 +63,37 @@ export const scopeBindingFor = ({
   // scope it was registered in.
   const isThereFor = (node, registered) => isWithin(node, getScopeOf(registered));
 
+  const getContributionsByScope = registered => {
+    let contributions = contributionsByScopeOfSet.get(registered);
+
+    if (contributions === undefined) {
+      const byScope = new Map();
+      const order = new Map();
+
+      for (const injectable of registered) {
+        const scope = getScopeOf(injectable);
+        const ofScope = byScope.get(scope);
+
+        if (ofScope === undefined) {
+          byScope.set(scope, [injectable]);
+        } else {
+          ofScope.push(injectable);
+        }
+
+        order.set(injectable, order.size);
+      }
+
+      contributions = { byScope, order };
+      contributionsByScopeOfSet.set(registered, contributions);
+    }
+
+    return contributions;
+  };
+
   // The contributions to a token bound to scope that are there for the
-  // consumer, in the order they were registered.
+  // consumer, in the order they were registered: those of the consumer
+  // itself, of each scope it is within, and of the container. What is
+  // returned is shared, and not to be changed.
   const getVisibleInjectables = (token, consumer) => {
     const registered = injectablesByInjectionToken.get(token);
 
@@ -62,15 +101,36 @@ export const scopeBindingFor = ({
       return EMPTY;
     }
 
-    const visible = [];
+    const { byScope, order } = getContributionsByScope(registered);
 
-    for (const injectable of registered) {
-      if (isThereFor(consumer, injectable)) {
-        visible.push(injectable);
+    let visible = byScope.get(undefined);
+    let isOfManyScopes = false;
+    let current = consumer?.overriddenInjectable || consumer;
+
+    while (current !== undefined) {
+      const ofScope = byScope.get(current);
+
+      if (ofScope !== undefined) {
+        if (visible === undefined) {
+          visible = ofScope;
+        } else {
+          visible = visible.concat(ofScope);
+          isOfManyScopes = true;
+        }
       }
+
+      current = getScopeOf(current);
     }
 
-    return visible.length === 0 ? EMPTY : visible;
+    if (visible === undefined) {
+      return EMPTY;
+    }
+
+    if (isOfManyScopes) {
+      visible.sort((a, b) => order.get(a) - order.get(b));
+    }
+
+    return visible;
   };
 
   // Two contributions can both be there for something only when one's scope is

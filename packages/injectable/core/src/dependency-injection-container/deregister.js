@@ -8,6 +8,7 @@ import toFlatInjectables from './toFlatInjectables';
 import isInjectionToken from '../getInjectionToken/isInjectionToken';
 import { getRelatedTokens, isRelatedToToken } from './getRelatedTokens';
 import { invalidateRelatedInjectablesCache } from './getRelatedInjectablesFor';
+import { forgetScopesOfContributions } from './scopeBinding';
 import flow from './fastFlow';
 
 export const deregisterFor =
@@ -171,6 +172,10 @@ export const deregisterSingleFor =
       const tokenSet = injectablesByInjectionToken.get(token);
       tokenSet.delete(injectable);
       invalidateRelatedInjectablesCache(tokenSet);
+
+      if (token.boundToScope === true) {
+        forgetScopesOfContributions(tokenSet);
+      }
     });
 
     // Resolved per registration, so a later registration, in another scope,
