@@ -157,57 +157,55 @@ describe('rendering.performance', () => {
   );
   // What declaring consumptions adds: the component is given its own `di` as
   // a prop, and injects through it.
-  if (process.env.WITH_DI_OF_COMPONENT) {
-    const getContainerWithToken = getComponent => {
-      const di = createContainer('some-container');
+  const getContainerWithToken = getComponent => {
+    const di = createContainer('some-container');
 
-      const someToken = getInjectionToken2({
-        id: 'some-token',
-        cardinality: 'one',
-      })();
+    const someToken = getInjectionToken2({
+      id: 'some-token',
+      cardinality: 'one',
+    })();
 
-      const SomeComponent = getComponent(someToken);
+    const SomeComponent = getComponent(someToken);
 
-      di.register(
-        SomeComponent,
+    di.register(
+      SomeComponent,
 
-        getInjectable2({
-          id: 'some-injectable',
-          injectionToken: someToken,
-          instantiate: () => () => 'some-instance',
-        }),
-      );
+      getInjectable2({
+        id: 'some-injectable',
+        injectionToken: someToken,
+        instantiate: () => () => 'some-instance',
+      }),
+    );
 
-      return { di, SomeComponent };
-    };
+    return { di, SomeComponent };
+  };
 
-    measureMountAndUpdate('an injectable component declaring a token', () =>
+  measureMountAndUpdate('an injectable component declaring a token', () =>
+    getContainerWithToken(someToken =>
+      getInjectableComponent2({
+        id: 'some-component',
+        consumptions: [someToken],
+        Component: () => null,
+      }),
+    ),
+  );
+
+  measureMountAndUpdate(
+    'an injectable component injecting a token through its di',
+    () =>
       getContainerWithToken(someToken =>
         getInjectableComponent2({
           id: 'some-component',
           consumptions: [someToken],
-          Component: () => null,
+
+          Component: ({ di }) => {
+            di.inject(someToken)();
+
+            return null;
+          },
         }),
       ),
-    );
-
-    measureMountAndUpdate(
-      'an injectable component injecting a token through its di',
-      () =>
-        getContainerWithToken(someToken =>
-          getInjectableComponent2({
-            id: 'some-component',
-            consumptions: [someToken],
-
-            Component: ({ di }) => {
-              di.inject(someToken)();
-
-              return null;
-            },
-          }),
-        ),
-    );
-  }
+  );
 
   // What a token bound to scope adds, for a component in a scope: declaring
   // it, injecting it with the hook, and what was written before the hook took
@@ -243,76 +241,48 @@ describe('rendering.performance', () => {
     return di;
   };
 
-  if (process.env.WITH_TOKENS_BOUND_TO_SCOPE) {
-    measureMountAndUpdate(
-      'an injectable component declaring a token bound to scope',
-      () => {
-        let SomeComponent;
+  measureMountAndUpdate(
+    'an injectable component declaring a token bound to scope',
+    () => {
+      let SomeComponent;
 
-        const di = getScopeWith(someToken => {
-          SomeComponent = getInjectableComponent2({
-            id: 'some-component',
-            consumptions: [someToken],
-            Component: () => null,
-          });
-
-          return [SomeComponent];
+      const di = getScopeWith(someToken => {
+        SomeComponent = getInjectableComponent2({
+          id: 'some-component',
+          consumptions: [someToken],
+          Component: () => null,
         });
 
-        return { di, SomeComponent };
-      },
-    );
+        return [SomeComponent];
+      });
 
-    measureMountAndUpdate(
-      'an injectable component injecting a token bound to scope with a hook',
-      () => {
-        let SomeComponent;
+      return { di, SomeComponent };
+    },
+  );
 
-        const di = getScopeWith(someToken => {
-          SomeComponent = getInjectableComponent2({
-            id: 'some-component',
-            consumptions: [someToken],
+  measureMountAndUpdate(
+    'an injectable component injecting a token bound to scope through its di',
+    () => {
+      let SomeComponent;
 
-            Component: () => {
-              useInject2(someToken)();
+      const di = getScopeWith(someToken => {
+        SomeComponent = getInjectableComponent2({
+          id: 'some-component',
+          consumptions: [someToken],
 
-              return null;
-            },
-          });
+          Component: ({ di }) => {
+            di.inject(someToken)();
 
-          return [SomeComponent];
+            return null;
+          },
         });
 
-        return { di, SomeComponent };
-      },
-    );
-  }
+        return [SomeComponent];
+      });
 
-  if (process.env.WITH_DI_OF_COMPONENT) {
-    measureMountAndUpdate(
-      'an injectable component injecting a token bound to scope through its di',
-      () => {
-        let SomeComponent;
-
-        const di = getScopeWith(someToken => {
-          SomeComponent = getInjectableComponent2({
-            id: 'some-component',
-            consumptions: [someToken],
-
-            Component: ({ di }) => {
-              di.inject(someToken)();
-
-              return null;
-            },
-          });
-
-          return [SomeComponent];
-        });
-
-        return { di, SomeComponent };
-      },
-    );
-  }
+      return { di, SomeComponent };
+    },
+  );
 
   measureMountAndUpdate(
     'an injectable component injecting, with a hook, an injectable of its scope that injects a token bound to scope',

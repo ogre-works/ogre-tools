@@ -1,5 +1,6 @@
+import asyncFn from '@async-fn/jest';
 import React from 'react';
-import { render } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
 import {
   createContainer,
   getInjectable2,
@@ -203,6 +204,53 @@ describe('the di of an injectable component', () => {
       expect(getRenderedText(di, <SomeComponent />)).toBe(
         'some-other-instance',
       );
+    });
+
+    it('a promise injected through the di is read with the use of React, the placeholder showing meanwhile', async () => {
+      const instantiateMock = asyncFn();
+
+      const someAsyncInjectable = getInjectable2({
+        id: 'some-async-injectable',
+        instantiate: () => instantiateMock,
+      });
+
+      const SomeComponent = getInjectableComponent2({
+        id: 'some-component',
+        consumptions: [],
+        PlaceholderComponent: () => <div>some-placeholder</div>,
+
+        Component: ({ di }) => (
+          <div>{React.use(di.inject(someAsyncInjectable)())}</div>
+        ),
+      });
+
+      di.register(someAsyncInjectable, SomeComponent);
+
+      let rendered;
+
+      // Awaited, as React wants of a render that suspends on a promise it
+      // is to resume from.
+      await act(async () => {
+        rendered = render(
+          <DiContextProvider value={di}>
+            <SomeComponent />
+          </DiContextProvider>,
+        );
+      });
+
+      const whileSuspended = rendered.container.textContent;
+
+      await act(async () => {
+        await instantiateMock.resolve('some-resolved-instance');
+      });
+
+      expect({
+        whileSuspended,
+        whenResolved: rendered.container.textContent,
+      }).toEqual({
+        whileSuspended: 'some-placeholder',
+        whenResolved: 'some-resolved-instance',
+      });
     });
 
     it('a component with a placeholder is given the di as well', () => {
