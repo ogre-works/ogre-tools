@@ -63,15 +63,14 @@ Notable: the unit-tests of this library are a designed as comprehensive document
 - Can have an `instantiationParameter` to permit other `lifecycles`:
   - `singleton`: repeated injections of same `injectable` result in same instance. No `instantiationParameter` is permitted.
   - `keyedSingleton`: repeated injections of same `injectable` and same `instantiationParameter` result in same `instance`.
-  - `transitive`: repeated injections of same `injectable` result in different instance every time, regardless of `instantiationParameter`.
+  - `transient`: repeated injections of same `injectable` result in different instance every time, regardless of `instantiationParameter`.
 - Has access to `di` for recursively injecting other `injectables` as part of its instantiation.
 - Can implement an `injectionToken`, which guarantees the `injectable` to comply to a "contract", and make it injectable indirectly as such. This enables decoupling and DIP, eg. injectables depend on `injectionTokens` instead of concrete implementations.
 - Can also be injected directly using reference to the `injectable`, when creating a new `injectionToken` would be overkill.
 - Can be injected indirectly as the single implementation of a certain `injectionToken`.
 - Can be injected indirectly as one of many implementations of a certain `injectionToken`.
-- Can be injected indirectly and reactively as one of many implementations of a certain `injectionToken` using `computedInjectMany`. This returns a **MobX-computed** of related instances, and is therefore reactive.
-- The instance can be of **any type**, even primitive, or a `Promise`.
-- Can be auto-registered in a `di` by using auto-registration, and exported from a `.injectable.ts(x)` -file.
+- Can be injected indirectly and reactively as one of many implementations of a certain `injectionToken` using `di.computedInjectMany` of the MobX extension. What it gives follows registrations and deregistrations, through MobX.
+- The instance can be of **any type**, even primitive, or a `Promise`. A falsy instance (`false`, `0`, `""`, `null`) is remembered like any other. The one exception is `undefined`: an `instantiate` that returns nothing has made no instance to remember, so it is called again on each injection.
 
 #### Instance
 - Result of different ways "To Inject", such as `di.inject`. See "To Inject".
@@ -94,7 +93,7 @@ See Injectable.
 
 `InjectionTokens` can have different names depending on perspective:
 ##### Contributable (injectionTokens)
-- `injectionTokens` that one can implement as new `injectable` to extend the abilities of a system, eg. create new `injectable` that implements `clusterSourceInjectionToken` to teach the system to display clusters from a new source, eg. AWS EKS.
+- `injectionTokens` that one can implement as new `injectable` to extend the abilities of a system, eg. create new `injectable` that implements `paymentMethodInjectionToken` to teach a shop a new way to pay.
 
 ##### Consumable (injectionTokens)
 - Also `injectionTokens`, but ones that can be injected as `di.inject()` to gain abilities such as `executeCliCommandInjectionToken`.
@@ -104,44 +103,32 @@ See Injectable.
 
 #### To Inject
 - Different ways **To Inject**:
-  1. Methods of `di` to inject an instance of an `injectable`: `di.inject`, `di.injectMany` or `di.injectManyWithMeta`.
-  2. Methods of `@ogre-tools/injectable-extension-for-mobx` to inject instances reactively: `computedInjectMany`, `computedInjectManyWithMeta` or `computedInjectMaybe`.
+  1. Methods of `di` to inject one-off: `di.inject`, `di.injectMany`, `di.injectMaybe`, and the same with meta: `di.injectWithMeta`, `di.injectManyWithMeta`, `di.injectMaybeWithMeta`.
+  2. Members that `@ogre-tools/injectable-extension-for-mobx` adds to the `di` to inject reactively: `di.computedInjectMany`, `di.computedInjectMaybe`, `di.computedInjectManySettled`, and each with meta.
 - If injected `injectable` has lifecycle of `keyedSingleton`, different strategies also require the key as `instantiationParameter`.
+- Inside the `instantiate` of a `getInjectable2`, every one of these returns a **factory** to call for the value. On the container itself the plain names return the value directly, and the factory-returning forms carry a `2` suffix (`inject2`, `injectMany2`, `injectMaybe2`, `injectWithMeta2`, `injectManyWithMeta2`, `injectMaybeWithMeta2`). See [Injectable2](#injectable2--curried-instantiation).
 
 Different ways **To Inject**:
 ##### `di.inject`
-- One of ways **To Inject**.
 - Not reactive, one-off.
 - Returns exactly one instance of `injectable`.
 - Throws if other amount of registrations are encountered, as that indicates a design mistake.
 
 ##### `di.injectMany`
-- One of ways **To Inject**.
 - Not reactive (ie. not `computed` of MobX), one-off (ie. instances at the moment of injection, not an observation of also future registrations).
 - Returns 0-n instances of all `injectables` implementing an `injectionToken`.
 
-##### `di.injectManyWithMeta`
-- One of ways **To Inject**.
-- Not reactive (ie. not `computed` of MobX), one-off (ie. instances at the moment of injection, not an observation of also future registrations).
-- Returns 0-n instances of all `injectables` implementing an `injectionToken`.
-- Provides the ids of `injectables` as meta-data, along with the usual instances.
+##### `di.injectMaybe`
+- Not reactive, one-off.
+- Returns the one instance implementing an `injectionToken` declared `zero-or-one`, or `undefined` when there is none.
+- On the container this exists only as `di.injectMaybe2`, which returns a factory.
 
-##### `computedInjectMany`
-- One of ways **To Inject**.
-- Reactive (ie. `computed` of MobX, observing also future registrations), not one-off.
-- Returns 0-n instances of all `injectables` implementing an `injectionToken`.
+##### `di.injectWithMeta`, `di.injectManyWithMeta`, `di.injectMaybeWithMeta`
+- As the three above, with each instance given as `{ instance, meta: { id } }`, where `id` is the namespaced id of the `injectable` the instance came from.
 
-##### `computedInjectManyWithMeta`
-- One of ways **To Inject**.
-- Reactive (ie. `computed` of MobX, observing also future registrations), not one-off.
-- Returns 0-n instances of all `injectables` implementing an `injectionToken`.
-- Provides the ids of `injectables` as meta-data, along with the usual instances.
-
-##### `computedInjectMaybe`
-- One of ways **To Inject**.
-- Reactive (ie. `computed` of MobX, observing also future registrations), not one-off.
-- Returns exactly 0-1 instances of all `injectables` implementing an `injectionToken`.
-- Throws if other amount of registrations are encountered, as that indicates a design mistake.
+##### `di.computedInjectMany`, `di.computedInjectMaybe`, `di.computedInjectManySettled`
+- Reactive: observing also future registrations and deregistrations, through MobX.
+- Members of the `di` added by a [mixin](#mixins-of-the-di), which `registerMobX(di)` of `@ogre-tools/injectable-extension-for-mobx` registers. See [MobX: reactive ways To Inject](#mobx-reactive-ways-to-inject).
 
 #### Side-effect
 A unit-test with side-effects is not a unit-test, but instead an integration-test.
@@ -150,18 +137,25 @@ A side-effect is:
 1. Anything slow (ie. slower than milliseconds).
 2. Anything non-deterministic (eg. roll of dice, API-call, FS-access, console.log, any access to global state).
 
-`Injectable` enforces having no side-effects in unit-tests by both: 
-1. Flagging the di-container with `di.preventSideEffects()`  
-2. Flagging relevant `injectables` with `causesSideEffects: true`
+A container prevents side-effects from the start: injecting an `injectable` flagged with `causesSideEffects: true` throws `Tried to inject "some-injectable" from "some-container" when side-effects are prevented.`
 
-After that, these `injectables` need to be handled by `di.overriding` them with **test doubles** that do not have side-effects, otherwise the injecting them will throw.
+That leaves two things to do with such an `injectable`:
+1. In unit-tests, `di.override` it with a **test double** that has no side-effects.
+2. Where side-effects are meant to happen, permit them: `di.permitSideEffects()` for the whole container, as an application does at startup, or `di.permitSideEffects(alias)` for one `injectable`, or for every implementation of an `injectionToken`.
 
 #### `di.override`
 A way to override an `injectable` or a single registration of an `injectionToken` with a `test double` to serve unit-testing. That can mean:
 1. Overriding an `injectable` causing **side-effects** with a **test-double** not causing side-effects.
 2. Normal mocking/stubbing/faking for unit-testing.
 
-`di.override` is *imperative*: when in place, it preempts any declarative `instantiationDecoratorToken`-based override (the imperative stub is returned raw, no decoration applied). Use it for ad-hoc test setup or runtime swaps.
+`di.override` is *imperative*, for ad-hoc test setup. What it can and cannot do:
+
+- **It has to come before the first injection.** Overriding something that was already injected throws `Tried to override injectable "some-injectable", but it was already injected.`, also after a purge. It is not a way to swap an implementation at runtime.
+- **The target has to be registered**, and a token has to have exactly one implementation. Anything else throws.
+- **`di.unoverride(alias)`** restores the original. It throws when the alias was not overridden.
+- **`di.earlyOverride(injectable, ...)`** overrides an `injectable` that is not registered yet, and takes effect once it is. It takes an `injectable`, not a token.
+- **`di.override2` and `di.earlyOverride2`** are the same for a stub written in the curried shape of `getInjectable2`. See [Overriding](#overriding).
+- **An instantiation decorator wraps an imperative override too.** So a declarative override (below) on the same target wins over an imperative one: it is a decorator that ignores what it wraps.
 
 #### Override-as-injectable (declarative override)
 
@@ -180,7 +174,7 @@ export const consoleLogOverrideInjectable = getInjectable2({
   tags: ['override'],
   injectionToken: instantiationDecoratorToken.for(consoleLogInjectable),
   // Decorator ignores its argument and replaces with a no-op:
-  instantiate: () => () => _wrappedInstantiate => _di => () => {},
+  instantiate: () => () => _wrappedInstantiate => _di => (..._args: unknown[]) => {},
 });
 
 // Production opt-out — registered once in an early batch in production builds,
@@ -197,19 +191,20 @@ export const skipOverridesInProductionInjectable = getInjectable2({
 Key properties:
 
 - **Targets injectables or tokens.** `instantiationDecoratorToken.for(target)` accepts either form; targeting a token applies the override to every registered implementer.
-- **Phase 0 ordering.** Inside one `di.register(...)` call, `instantiationDecoratorToken`-tagged injectables register before `registrationDecoratorToken`-tagged ones, so a same-batch override can preempt a registration-decorator before it ever fires.
+- **Order within one `di.register(...)` call does not matter.** An override registered in the same call as a registration decorator is in place before that decorator is first used, so it can override the decorator itself.
 - **Tag-keyed registration-decorator dispatch.** `registrationDecoratorToken.for(tag)` (where `tag` is a string) fires for every injectable carrying that tag — the basis of the production opt-out shown above. The same primitive works for any other cross-cutting registration concern.
-- **Imperative wins.** `di.override` always wins over a declarative override on the same target.
+- **Declarative wins over imperative.** Instantiation decorators wrap an imperative `di.override` as well, and a declarative override ignores what it wraps, so with both on the same target the declarative one is what is injected.
 
 #### Tagging of injection tokens
 
 Injection tokens (both `getInjectionToken` and `getInjectionToken2`) accept `tags` just like injectables do, and a tag on a token fires tag-keyed decorators everywhere targeting the token itself with `.for(token)` would: registering, deregistering, instantiating or purging an implementer of the token, and injecting via the token as an alias.
 
 ```ts
-const messageHandlerToken = getInjectionToken2<() => void>({
+const messageHandlerToken = getInjectionToken2<{ singleFactory: () => void }>({
   id: 'message-handler',
+  cardinality: 'zero-or-many',
   tags: ['message-bus'],
-});
+})();
 
 // Fires when any implementer of messageHandlerToken is registered:
 export const auditRegistrationsInjectable = getInjectable2({
@@ -235,15 +230,21 @@ A pre-inject callback registers under `preInjectCallbackToken.for(target)` — t
 
 Key properties:
 
-- **Fires before resolution and before any failure check.** The callback fires even when nothing is registered for the alias, so it can register implementations on demand that the very same operation then observes — lazy registration:
+- **Fires before resolution, and before the checks of what is registered.** The callback fires even when nothing is registered for the alias, so it can register implementations on demand that the very same operation then observes — lazy registration. The one check that comes first is of [consumptions](#consumptions--declaring-what-an-injectable-may-inject): an injectable2 injecting a token it did not declare is refused before any callback fires.
 
 ```ts
-const someFeatureToken = getInjectionToken2<() => Feature>({ id: 'some-feature' });
+const someFeatureToken = getInjectionToken2<{ singleFactory: () => Feature }>({
+  id: 'some-feature',
+  cardinality: 'one',
+})();
 
 export const registerFeatureOnDemandInjectable = getInjectable2({
   id: 'register-feature-on-demand',
   injectionToken: preInjectCallbackToken.for(someFeatureToken),
-  instantiate: () => () => () => {
+
+  // The `di` of the callback's own injectable registers the feature, into
+  // the scope of that injectable.
+  instantiate: (di) => () => () => {
     di.register(...featureInjectables);
   },
 });
@@ -253,20 +254,9 @@ di.inject(someFeatureToken); // the callback registers just in time; this succee
 ```
 
 - **Once per operation.** `di.inject` fires it once per call — including nested `di.inject` inside an `instantiate` and singleton cache hits (it is pre-*inject*, not pre-instantiation). `di.injectMany` fires it once for the whole call with the token alias; resolving the elements does not fire it again, and an `injectMany` of a token with zero registrations fires the callback and returns `[]` without throwing.
-- **Ordering.** Pre-inject callbacks fire before injection decorators compose, so a callback may even register decorators the same operation picks up.
+- **Ordering.** Pre-inject callbacks fire before injection decorators are applied.
 - **Free when unused.** Like injection decorators, the wiring is swapped in only while at least one pre-inject callback is registered; containers without any pay no overhead.
 - **Footgun.** A callback whose own injectable matches keys its callback type targets would recurse — the machinery tokens are exempt (untagged), user injectables are not. Also note the callback fires on *every* matching operation: a register-on-demand callback must be idempotent or deregister itself.
-
-#### Auto-registration
-When there's a lot of `injectables`, registering them manually with `di.register` can be a chore. As a solution, auto-registration can be used to register all exported injectables from files with eg. `.injectable.ts(x)` -naming.
-
-```typescript
-import modulesWithInjectables from "./**/*.injectable.(ts|tsx)";
-
-registerInjectablesFromModules(di, modulesWithInjectables);
-```
-
-Note: the glob/wildcard import requires appropriate bundler extension.
 
 ### Advanced
 #### `injectableBunch`
@@ -302,7 +292,7 @@ const getVocalistAndDrummerBandBunch = (bandKind) => getInjectableBunch({
 });
 
 // See, no chore :D
-export const getVocalistAndDrummerBandBunch("metal");
+export const metalBandBunch = getVocalistAndDrummerBandBunch("metal");
 ```
 
 #### Scopes
@@ -341,7 +331,7 @@ Key properties:
 - **No isolation of resolution**, except for a token [bound to scope](#injection-tokens-bound-to-scope). This is the part worth being precise about: a scope affects identity, the registration tree and the `registeredInLocalScope*` queries — nothing else. Registrations are container-global, so a scoped injectable is injectable from the root container and from sibling scopes, `injectMany` on a token picks up implementations registered in any scope, and code inside a scope injects container-level things normally. The crispest statement of this is that `di.hasRegistrations(someToken)` is `true` for a scope-registered implementation while `di.registeredInLocalScope(someToken)` is `false`.
 - **Uniqueness is per namespaced id.** Two different scopes may each register an injectable with the same bare id. Registering the same id twice *within* one scope throws `Tried to register multiple injectables for ID "some-scope:some-id"`.
 - **Deregistration cascades.** Deregistering the owner deregisters everything its scope registered, to any depth, purging their instances on the way. Afterwards the same injectable objects can be registered again, in the same scope or elsewhere, and take a freshly computed namespaced id.
-- **Querying a scope.** `di.registeredInLocalScope(alias)` asks whether something matching `alias` was registered *directly* by this scope; `di.registeredInLocalScopeSubtree(alias)` asks whether it was registered anywhere below it, at any depth. Both exist on the container, where the scope in question is the container itself — note that `registeredInLocalScopeSubtree` on the container is therefore equivalent to `hasRegistrations`, everything being in the container's subtree.
+- **Querying a scope.** `di.registeredInLocalScope(alias)` asks whether something matching `alias` was registered *directly* by this scope; `di.registeredInLocalScopeSubtree(alias)` asks whether it was registered anywhere below it, at any depth. Both exist on the container, where the scope in question is the container itself — note that `registeredInLocalScopeSubtree` on the container is therefore equivalent to `hasRegistrations`, everything being in the container's subtree. The exception is a token [bound to scope](#injection-tokens-bound-to-scope) contributed to only within a scope: it is in the container's subtree, while `hasRegistrations` answers for what is there for the container itself.
 - **`di.sourceNamespace`** is the namespace of whatever is injecting you, not your own — the namespaced id of the consuming injectable with its last segment removed, or `undefined` when the consumer is at container level. Its intended use is as a `keyedSingleton` key, giving one instance per consuming namespace:
 
 ```ts
@@ -365,13 +355,13 @@ const someLoggerInjectable = getInjectable2({
 });
 ```
 
-- **A registration can key its token by its scope.** `injectionToken` may be a function of the scope the injectable is registered under, `({ scopeIds }) => someToken.for(...)`, resolved once at registration with the same `scopeIds` the injectable's own `di.scopeIds` will read as. This is for token families whose specifier must be unique per scope without the scope's author spelling it: two scopes registering the same shape of injectable end up under two different specific tokens, and neither had to invent a globally unique name. The function is called once per registration and must return a token; deregistering forgets the resolution, so registering again elsewhere resolves afresh. Registration and deregistration callbacks receive the resolved token as their second argument, since the injectable alone would only show them the function.
+- **A registration can key its token by its scope.** `injectionToken` may be a function of the scope the injectable is registered under, `({ scopeIds }) => someToken.for(...)`, resolved once at registration with the same `scopeIds` the injectable's own `di.scopeIds` will read as. This is for token families whose specifier must be unique per scope without the scope's author spelling it: two scopes registering the same shape of injectable end up under two different specific tokens, and neither had to invent a globally unique name. The function is called once per registration and must return a token; deregistering forgets the resolution, so registering again elsewhere resolves afresh. Registration and deregistration callbacks receive the resolved token as their second argument, since the injectable alone would only show them the function. A deregistration callback also receives the namespaced id the injectable had, as its third.
 
 ```ts
-const bookmarkHotbarItemInjectable = getInjectable2({
-  id: "bookmark-hotbar-item",
-  instantiate: (di) => () => createBookmarkItem(),
-  injectionToken: ({ scopeIds }) => hotbarItemInjectionToken.for([...scopeIds, "bookmark"].join(":")),
+const exportToolbarItemInjectable = getInjectable2({
+  id: "export-toolbar-item",
+  instantiate: (di) => () => createExportItem(),
+  injectionToken: ({ scopeIds }) => toolbarItemInjectionToken.for([...scopeIds, "export"].join(":")),
 });
 ```
 
@@ -581,7 +571,7 @@ const newService = getInjectable2({
 #### `getInjectionToken2` — Contracts for factories
 
 ```ts
-const serviceToken = getInjectionToken2<(id: string) => ServiceResult>({
+const serviceToken = getInjectionToken2<{ singleFactory: (id: string) => ServiceResult }>({
   id: "service",
   cardinality: "one",
 })();
@@ -599,17 +589,22 @@ di.inject(serviceToken, "abc");       // { id: "abc", status: "ok" }
 
 The trailing `()` takes an optional `specificInjectionTokenFactory` — the token's `.for()` factory, whose type is inferred from the factory itself instead of being spelled out as a type argument. Passing one gives the token a `.for()`; omitting it, as above, gives a token with no `.for()` at all.
 
-Passing a `specificInjectionTokenFactory` also makes the token **abstract**: it can no longer be injected or registered against directly, only reached via `.for(specifier)`. A token only ever needs a factory when it's meant to be resolved exclusively that way, so this is automatic — there's no separate "abstract" creator to opt into:
+Passing a `specificInjectionTokenFactory` also makes the token **abstract**: nothing can be registered against it directly, only against `.for(specifier)`, and `di.inject` of it throws. `di.injectMany` of it still works, and gives the implementations of all its `.for()` children. A token only ever needs a factory when it's meant to be implemented exclusively that way, so this is automatic — there's no separate "abstract" creator to opt into:
 
 ```ts
-const abstractToken = getInjectionToken2<(x: number) => string>({
+type Format = { singleFactory: (x: number) => string };
+
+const abstractToken = getInjectionToken2<Format>({
   id: "formatter",
-  cardinality: "one",
-})(specifier =>
-  getSpecificInjectionToken2<(x: number) => string>()({
+  cardinality: "zero-or-many",
+})((specifier: string) =>
+  // A specific token is made with `speciality`. Declaring no cardinality of
+  // its own, it would inherit the general token's; here it declares "one".
+  getInjectionToken2<Format>({
     id: specifier,
     speciality: specifier,
-  }),
+    cardinality: "one",
+  })(),
 );
 
 const currencyFormatter = getInjectable2({
@@ -621,7 +616,7 @@ const currencyFormatter = getInjectable2({
 
 #### Cardinality of injection tokens
 
-Every v2 token declares how many implementations it expects, and that decides the one way it can be consumed:
+Every v2 token declares how many implementations it expects, and that decides the one way it can be consumed. Which way that is, is enforced by the types; the bounds themselves are enforced at runtime, as told below the table:
 
 The table names the members of the root container. `inject` and `injectMany` there are eager — they hand back instances — while the factory-returning forms carry a `2` suffix: `inject2`, `injectMany2`, `injectMaybe2`. A `zero-or-one` token has only the factory-returning form, since presence has to be resolved when the factory is called. Inside an `instantiate` every member is factory-returning, so there the names are plain: `inject`, `injectMany`, `injectMaybe`.
 
@@ -633,10 +628,10 @@ The table names the members of the root container. `inject` and `injectMany` the
 | `one-or-many` | `di.injectMany` | every instance, at least one |
 
 ```ts
-const themeToken = getInjectionToken2<() => Theme>()({
+const themeToken = getInjectionToken2<{ singleFactory: () => Theme }>({
   id: "theme",
   cardinality: "zero-or-one",
-});
+})();
 
 const getTheme = di.injectMaybe2(themeToken);
 
@@ -651,23 +646,24 @@ Key properties:
 - **Declared per token, and inherited by `.for()` children.** A family whose specific tokens have a different arity than its general one is common — many implementations under the general token, exactly one per specifier — and the factory that builds the specific tokens declares their cardinality, the same way any token declares its own:
 
 ```ts
-const handlerToken = getInjectionToken2<(event: Event) => void>()({
+type Handle = { singleFactory: (event: Event) => void };
+
+const handlerToken = getInjectionToken2<Handle>({
   id: "handler",
   cardinality: "zero-or-many",   // all handlers
-
-  specificInjectionTokenFactory: (specifier) =>
-    getSpecificInjectionToken2<(event: Event) => void>()({
-      id: specifier,
-      speciality: specifier,
-      cardinality: "one",        // one handler per event kind
-    }),
-});
+})((specifier: string) =>
+  getInjectionToken2<Handle>({
+    id: specifier,
+    speciality: specifier,
+    cardinality: "one",          // one handler per event kind
+  })(),
+);
 
 di.injectMany(handlerToken);            // every handler
 di.inject(handlerToken.for("click"));   // the click handler
 ```
 
-  A specific token that declares nothing inherits its general token's cardinality, which is what the default `.for()` gives you.
+  A specific token that declares no cardinality inherits its general token's.
 
 - **Resolved per call.** The factories returned by `injectMany2` and `injectMaybe2` re-resolve on every invocation, so an implementation registered later starts being returned, and one deregistered stops being.
 - **Footgun.** `injectMaybe2` cannot distinguish "nothing registered" from "the implementation returned `undefined`". If that difference matters, return a wrapper the implementation can fill.
@@ -713,7 +709,7 @@ Key properties:
   - Decorators of instantiation, registration and deregistration, and callbacks of instance purge, follow the scope of the contribution: a scope can decorate its own contribution, not another scope's.
   - Decorators of injection and pre-inject callbacks follow the scope of the party injecting: a scope sees and alters only what its own code injects.
   - Callbacks of registration and deregistration, which target nothing, are told of a contribution only when it is registered within their scope. They are told of everything else as before.
-- **Reactive injects take the `di` of the injecting party.** The injected `computedInjectMany` family of `@ogre-tools/injectable-extension-for-mobx` injects from an injectable of the container, for whoever calls it, so it refuses a token bound to scope. Use `computedInjectManyForBound2(di, someToken)`, `computedInjectMaybeForBound2(di, someToken)` or their `WithMeta` variants instead, with the `di` your `instantiate` was given. Each returns a function to call for the value, which observes registrations and deregistrations when called in a reactive context, and a token you did not declare as a consumption is refused as for any inject of your own.
+- **Reactive injects are members of the `di` of the injecting party.** `registerMobX` of `@ogre-tools/injectable-extension-for-mobx` gives every `di` its own `computedInjectMany`, `computedInjectMaybe`, `computedInjectManySettled` and their `WithMeta` variants (see [MobX: reactive ways To Inject](#mobx-reactive-ways-to-inject)). They inject as the party whose `di` they are read from, so they serve a token bound to scope like any other. The older helpers that are *injected* (`computedInjectMany2InjectionToken` and the like) inject from an injectable of the container, for whoever calls them, so they refuse a token bound to scope.
 
 ```ts
 const somePluginInjectable = getInjectable2({
@@ -721,7 +717,7 @@ const somePluginInjectable = getInjectable2({
   consumptions: [someTokenBoundToScope],
 
   instantiate: (di) => {
-    const getContributions = computedInjectManyForBound2(di, someTokenBoundToScope);
+    const getContributions = di.computedInjectMany(someTokenBoundToScope);
 
     return () => computed(() => getContributions().length);
   },
@@ -802,12 +798,16 @@ di.override(fooInjectable, (di, name) => `stub-${name}`);
 #### Meta-data injection
 
 ```ts
+// Without the override above:
 di.injectWithMeta(fooInjectable, "test");
 // { instance: "original-test", meta: { id: "foo" } }
 
-di.injectManyWithMeta(serviceToken, "abc");
-// [{ instance: { id: "abc", status: "ok" }, meta: { id: "impl" } }]
+// For a token of many, such as the `handlerToken` above:
+di.injectManyWithMeta(handlerToken, someEvent);
+// [{ instance: /* what that handler returned */, meta: { id: "some-handler" } }, ...]
 ```
+
+`meta.id` is the namespaced id of the injectable the instance came from.
 
 #### LRU caching (`maxCacheSize`)
 
@@ -853,35 +853,124 @@ di.purge(token);              // purges all implementations of a token
 di.purge(token, "a");         // purges key "a" across all implementations of a token
 ```
 
-### Extensions:
-#### MobX: Reactive ways To Inject
-Reactive utilities in `@ogre-tools/injectable-extension-for-mobx`.
+#### Mixins of the `di`
 
-See "To Inject" for examples.
+A mixin gives more members to the `di` an injectable2 is instantiated with: typically ways to inject that the core does not have, such as the reactive ones of the MobX extension. A container registers the mixins it wants, and from then on every `di` of that container has their members.
 
-#### React: `useInject` and `useInjectDeferred` in UI-code
-Even with **Segregation of Concerns** (UI-layer vs. Business-logic-layer), often injection is needed in React components. For that, `useInject` and `useInjectDeferred` hooks are provided by `@ogre-tools/injectable-react` package.
+```ts
+import { createContainer, getDiMixin, getInjectable2 } from "@ogre-tools/injectable";
 
-Notably, the result of `useInject` is always synchronous, and Promises are translated as such by using React's Suspense mechanism under the hood. This means, some React-component will need to catch the Suspense boundary, and render a fallback UI while the Promise is pending.
+// A member is a function of the `di` it is read from.
+const injectUpperCasedMixin = getDiMixin({
+  id: "inject-upper-cased",
 
-```typescript jsx
-const someAsyncInjectable = getInjectable({
-  id: "some-async-injectable",
-  instantiate: (di) => new Promise((resolve) => setTimout(() => resolve("some-instance-after-a-second"), 1000))
+  members: {
+    injectUpperCased: (di) => (alias) => () => di.inject(alias)().toUpperCase(),
+  },
 });
 
-const SomeComponent = () => {
-  const someSyncInstance = useInject(someAsyncInjectable);
+const di = createContainer("some-container");
 
-  // Will render <div>some-instance-after-a-second</div> after suspense is over
-  return <div>{someSyncInstance}</div>;
-};
+di.registerMixin(injectUpperCasedMixin);
 
-const rendered = render(<Suspense fallback={<Loading />}><SomeComponent /></Suspense>);
+const greetingInjectable = getInjectable2({
+  id: "greeting",
+  instantiate: () => () => "hello",
+});
+
+const shoutInjectable = getInjectable2({
+  id: "shout",
+
+  instantiate: (di) => {
+    const getGreeting = di.injectUpperCased(greetingInjectable);
+
+    return () => getGreeting();
+  },
+});
+
+di.register(greetingInjectable, shoutInjectable);
+
+di.inject(shoutInjectable); // "HELLO"
 ```
 
-#### Feature
-A grouping of related `injectables` representing a self-contained slice of functionality. A feature can be enabled or disabled as a unit.
+Key properties:
 
-#### Global overrides
-A mechanism for declaring overrides that apply across all `di-containers` (eg. shared test doubles), as opposed to per-container `di.override` calls.
+- **Registered explicitly, for one container.** A mixin does nothing until `di.registerMixin(someMixin)`. Another container does not have its members. Only the container registers mixins: the `di` of an injectable has no `registerMixin`.
+- **Present in every `di` of the container.** The `di` each injectable2 is instantiated with, the `di` of an override of one, and the container's own. A `di` made before the mixin was registered has the members too. The `di` of an injectable of the older kind (`getInjectable`) does not.
+- **A member acts as the party whose `di` it is read from.** What it injects is injected as that party: a token that party did not declare in its [consumptions](#consumptions--declaring-what-an-injectable-may-inject) is refused, and a token [bound to scope](#injection-tokens-bound-to-scope) resolves to what is there for that party. This is what a helper that is itself injected cannot do, since it injects as its own injectable.
+- **A member can be taken off the `di`.** `const { injectUpperCased } = di` works, as it does for the `di`'s other members.
+- **Read from the container itself, a member is given the container**, spelled as the `di` of an injectable2 is: every way to inject returns a factory, and `scopeIds` is empty.
+- **Names cannot collide.** Registering throws for a mixin that is registered already, and for a member named as a member of the `di`, or of another mixin, already is. A mixin that is refused adds nothing.
+- **Costs nothing where it is not used.** The members live on what every `di` of the container shares, so making a `di` costs the same with no mixin as with many, and a member is called only when it is read.
+- **Typing.** The package that has a mixin declares its members on the `di`, by declaration merging:
+
+```ts
+declare module "@ogre-tools/injectable" {
+  // The `di` an injectable2 is instantiated with. `Cons` is what it declared.
+  interface ConsumptionDi<Cons extends Consumption = never> {
+    injectUpperCased: (alias: Injectable2<() => string>) => () => string;
+  }
+
+  // The container's own `di`.
+  interface DiContainer {
+    injectUpperCased: (alias: Injectable2<() => string>) => () => string;
+  }
+}
+```
+
+  A member that takes tokens narrows them to the declared consumptions with `Consumable<Cons>`, as the MobX extension's members do.
+
+- **Footgun: the types are wider than the registration.** The declared members show wherever that package is part of the program, also for a container that did not register the mixin. There the member is `undefined`, and calling it fails with `di.someMember is not a function`. The cure is to register the mixin in that container.
+
+#### More of the container
+
+- **`di.deregister(...injectables)`** removes registrations, and the instances with them. Injecting afterwards throws as for anything not registered. It takes injectables and bunches, not tokens, and throws for something that is not registered. Deregistering also drops an override of what is deregistered.
+- **`di.purge()`** with no arguments purges every instance in the container. Registrations stay.
+- **`di.purgeAllButOverrides()`** removes every registration and instance, and keeps the overrides, so what is registered again is still overridden.
+- **`di.getNumberOfInstances()`** gives the number of remembered instances by namespaced id. Transients are never among them.
+- **`di.hasRegistrations(alias)` and `di.getNumberOfRegistrations(alias)`** tell whether, and how many, registrations there are for an injectable or a token.
+- **`isInjectable`, `isInjectionToken`, `isInjectableBunch`** are type guards for telling the three apart.
+- **One instance for each container.** The same injectable registered in two containers has an instance in each.
+- **Keys that are objects are held weakly.** An instance of a keyed singleton whose key, or any object in a composite key, is no longer referenced can be garbage-collected.
+
+#### Decorators and callbacks
+
+Each of these is contributed as an injectable implementing a token made with `.for(target)`, where the target is an injectable, an injection token, or a tag. Targeting a token reaches the implementations of its `.for()` children too.
+
+| Token | What a contribution does |
+| --- | --- |
+| `injectionDecoratorToken` | Wraps every inject of the target, a remembered instance included. |
+| `instantiationDecoratorToken` | Wraps `instantiate` of the target, so it runs once for a remembered instance. The basis of [declarative overrides](#override-as-injectable-declarative-override). |
+| `registrationDecoratorToken` | Wraps the registration of the target: it can go on with it, drop it, or keep it for later. |
+| `deregistrationDecoratorToken` | The same for deregistration. |
+| `preInjectCallbackToken` | Is called before each inject of the target. See [Pre-inject callbacks](#pre-inject-callbacks). |
+| `instancePurgeCallbackToken` | Is called with each remembered instance of the target as it is purged, deregistered, or evicted by `maxCacheSize`. |
+| `registrationCallbackToken`, `deregistrationCallbackToken` | Are called for each registration and deregistration. These two target nothing: there is no `.for()`. |
+
+#### Annotating tokens in TypeScript
+
+A token is annotated with the same bag of slots it is created with:
+
+```ts
+import type { InjectionToken2, ManyInjectionToken2, SingleInjectionToken2 } from "@ogre-tools/injectable";
+
+// A token of some cardinality whose implementations are `() => string`.
+type SomeToken = InjectionToken2<{ singleFactory: () => string }>;
+
+// Shorthands for a token of one cardinality.
+type SomeSingleToken = SingleInjectionToken2<() => string>;
+type SomeManyToken = ManyInjectionToken2<() => string>;
+```
+
+`MaybeInjectionToken2` and `NonEmptyManyInjectionToken2` are the shorthands for `zero-or-one` and `one-or-many`.
+
+### Extensions:
+#### MobX: Reactive ways To Inject
+
+`@ogre-tools/injectable-extension-for-mobx` adds reactive ways to inject: they observe registrations and deregistrations, so what they give follows what is registered. `registerMobX(di)` sets a container up for them.
+
+They are members of the `di`, added by a [mixin](#mixins-of-the-di): `di.computedInjectMany`, `di.computedInjectMaybe`, `di.computedInjectManySettled`, and each with meta. See the README of that package.
+
+#### React: injecting in UI-code
+
+`@ogre-tools/injectable-react` makes a React component an injectable. A component made with `getInjectableComponent2` declares what it injects as `consumptions`, and is given its own `di` as a prop, the way `instantiate` of any injectable2 is given one. Hooks (`useInject`, `useInject2`) are there for components that are not injectables. See the README of that package.
