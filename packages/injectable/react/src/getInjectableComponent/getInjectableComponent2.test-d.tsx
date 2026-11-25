@@ -402,3 +402,23 @@ expectError(
     someOtherProp="some-string"
   />,
 );
+
+// A token bound to scope is declared as a consumption of the component, so
+// that `useInject2` under the component injects it as the component.
+const someTokenBoundToScope = getInjectionToken2<{
+  singleFactory: () => string;
+}>({
+  id: 'some-token-bound-to-scope',
+  cardinality: 'one',
+  boundToScope: true,
+})();
+
+const SomeComponentConsumingTokenBoundToScope = getInjectableComponent2({
+  id: 'some-component-consuming-token-bound-to-scope',
+  consumptions: [someTokenBoundToScope],
+  Component: ({ someProp }: { someProp: string }) => <div>{someProp}</div>,
+});
+
+expectAssignable<React.ReactElement>(
+  <SomeComponentConsumingTokenBoundToScope someProp="some-string" />,
+);
