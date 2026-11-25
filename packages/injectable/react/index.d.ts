@@ -269,6 +269,22 @@ export function getComponentAndConsumptions<Props, Cons extends Consumption>(
   consumptions: ReadonlyArray<Cons> | undefined;
 };
 
+// For a bunch factory that hands the component on as a value, inside an
+// injectable of its own, instead of making an injectable component of it:
+// `injectables` are what to register beside that injectable, and
+// `componentFor(di)` is how that injectable comes by the component, in its
+// `instantiate`. A plain component is handed on as it is. One given with its
+// consumptions is made an injectable component under the given id, so that it
+// is given its own `di` and injects as itself, from where the bunch is
+// registered.
+export function getComponentForRegistration<Props, Cons extends Consumption>(
+  id: string,
+  given: MaybeInstantiableComponent<Props, Cons>,
+): {
+  injectables: Injectable2<() => React.ComponentType<any>>[];
+  componentFor: (di: ConsumptionDi) => React.ComponentType<Props>;
+};
+
 export type SpecificInjectionTokenComponent<
   Component extends React.ComponentType<any>,
 > = Component & SpecificInjectionToken<Component>;

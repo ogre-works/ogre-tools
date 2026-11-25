@@ -14,4 +14,5 @@ export { useDi } from './src/useDi/useDi';
 export {
   isInstantiableComponent,
   getComponentAndConsumptions,
+  getComponentForRegistration,
 } from './src/instantiableComponent/instantiableComponent';

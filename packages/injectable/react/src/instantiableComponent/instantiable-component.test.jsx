@@ -9,6 +9,7 @@ import { DiContextProvider } from '../withInjectables/withInjectables';
 import { getInjectableComponent2 } from '../getInjectableComponent/getInjectableComponent2';
 import {
   getComponentAndConsumptions,
+  getComponentForRegistration,
   isInstantiableComponent,
 } from './instantiableComponent';
 
@@ -145,6 +146,92 @@ describe('a component given plain or as an instantiable component', () => {
       ).toBe(
         'Tried to inject "some-token" from "some-component", but it is not a declared consumption.',
       );
+    });
+  });
+
+  // A factory as a bunch factory has, of the other kind: it hands the
+  // component on as a value, from an injectable of its own.
+  describe('given a factory making an injectable that hands on the component it is given', () => {
+    let di;
+    let someToken;
+    let getSomeItem;
+
+    beforeEach(() => {
+      di = createContainer('some-container');
+
+      someToken = getInjectionToken2({
+        id: 'some-token',
+        cardinality: 'one',
+      })();
+
+      di.register(
+        getInjectable2({
+          id: 'some-injectable',
+          instantiate: () => () => 'some-instance',
+          injectionToken: someToken,
+        }),
+      );
+
+      getSomeItem = given => {
+        const component = getComponentForRegistration('some-component', given);
+
+        const someItemInjectable = getInjectable2({
+          id: 'some-item',
+
+          instantiate: di => {
+            const item = { Component: component.componentFor(di) };
+
+            return () => item;
+          },
+        });
+
+        di.register(someItemInjectable, ...component.injectables);
+
+        return di.inject(someItemInjectable);
+      };
+    });
+
+    const getRenderedText = element =>
+      render(<DiContextProvider value={di}>{element}</DiContextProvider>)
+        .container.textContent;
+
+    it('a plain component is handed on as it is', () => {
+      const SomeComponent = ({ someProp }) => someProp;
+
+      expect(getSomeItem(SomeComponent).Component).toBe(SomeComponent);
+    });
+
+    it('a plain component needs nothing registered beside the injectable', () => {
+      expect(
+        getComponentForRegistration('some-component', () => null).injectables,
+      ).toEqual([]);
+    });
+
+    it('an instantiable component is handed on so that it injects what it declared, and gets its props', () => {
+      const { Component } = getSomeItem({
+        consumptions: [someToken],
+
+        Component: ({ di, someProp }) =>
+          `${someProp}, ${di.inject(someToken)()}`,
+      });
+
+      expect(getRenderedText(<Component someProp="some-prop" />)).toBe(
+        'some-prop, some-instance',
+      );
+    });
+
+    it('an instantiable component is handed on as the same component each time', () => {
+      const given = { consumptions: [], Component: () => null };
+      const component = getComponentForRegistration('some-component', given);
+
+      const someItemInjectable = getInjectable2({
+        id: 'some-item',
+        instantiate: di => () => component.componentFor(di),
+      });
+
+      di.register(someItemInjectable, ...component.injectables);
+
+      expect(di.inject(someItemInjectable)).toBe(di.inject(someItemInjectable));
     });
   });
 });
