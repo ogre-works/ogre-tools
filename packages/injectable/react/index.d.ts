@@ -1,5 +1,7 @@
 /// <reference types="react" />
 import {
+  Consumption,
+  ConsumptionDi,
   DiContainer,
   DiContainerForInjection,
   Factory,
@@ -93,14 +95,66 @@ type ExcludedKeys2 = 'aliasType' | 'instantiate' | 'injectionToken';
 // only checked here. The built-in NoInfer would do, but needs TypeScript 5.4.
 type NoInferFrom<T> = [T][T extends any ? 0 : never];
 
+// A component that declares `consumptions` is given its own `di` as the prop
+// `di`, narrowed to what it declared, as the `di` of `instantiate` is for
+// `getInjectable2`. What the component injects through it, it injects as
+// itself, from where it is registered. Whoever renders the component does not
+// give the prop, so it is not among the props of what is returned.
+//
+// Listed before the ones without `consumptions`. Those say that they take
+// none, so that a call with consumptions is not resolved to one of them: the
+// first pass of overload resolution, by subtype, would otherwise prefer them.
+export declare function getInjectableComponent2<
+  Props,
+  const Cons extends ReadonlyArray<Consumption>,
+>(
+  injectable: Omit<
+    Injectable2<() => React.ComponentType<any>>,
+    ExcludedKeys2 | 'consumptions'
+  > & {
+    id: string;
+    consumptions: Cons;
+    Component: React.ComponentType<
+      Props & { di: ConsumptionDi<Cons[number]> }
+    >;
+    PlaceholderComponent?: React.ComponentType<Omit<Props, 'di'>>;
+    injectionToken?: undefined;
+  },
+): InjectableComponent2<React.ComponentType<Omit<Props, 'di'>>>;
+
+export declare function getInjectableComponent2<
+  Component extends React.ComponentType<any>,
+  const Cons extends ReadonlyArray<Consumption>,
+>(
+  injectable: Omit<
+    Injectable2<() => Component>,
+    ExcludedKeys2 | 'consumptions'
+  > & {
+    id: string;
+    consumptions: Cons;
+    Component: React.ComponentType<
+      NoInferFrom<React.ComponentProps<Component>> & {
+        di: ConsumptionDi<Cons[number]>;
+      }
+    >;
+    PlaceholderComponent?: React.ComponentType<React.ComponentProps<Component>>;
+    injectionToken: InjectionTokenOf<
+      InjectionToken2Base<() => Component, any> & {
+        readonly __abstract?: never;
+      }
+    >;
+  },
+): InjectableComponent2<Component>;
+
 // Without a token, the component decides its own type. Listed first, so that
 // a token given as undefined, or as a value that may be undefined, is still
 // accepted as before.
 export declare function getInjectableComponent2<
   Component extends React.ComponentType<any>
 >(
-  injectable: Omit<Injectable2<() => Component>, ExcludedKeys2> & {
+  injectable: Omit<Injectable2<() => Component>, ExcludedKeys2 | 'consumptions'> & {
     id: string;
+    consumptions?: undefined;
     Component: Component;
     PlaceholderComponent?: React.ComponentType<React.ComponentProps<Component>>;
     injectionToken?: undefined;
@@ -114,8 +168,9 @@ export declare function getInjectableComponent2<
 export declare function getInjectableComponent2<
   Component extends React.ComponentType<any>
 >(
-  injectable: Omit<Injectable2<() => Component>, ExcludedKeys2> & {
+  injectable: Omit<Injectable2<() => Component>, ExcludedKeys2 | 'consumptions'> & {
     id: string;
+    consumptions?: undefined;
     Component: NoInferFrom<Component>;
     PlaceholderComponent?: React.ComponentType<React.ComponentProps<Component>>;
     injectionToken?: InjectionTokenOf<

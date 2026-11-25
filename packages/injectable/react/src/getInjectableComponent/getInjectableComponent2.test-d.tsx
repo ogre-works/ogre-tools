@@ -3,6 +3,7 @@ import React from 'react';
 import { expectAssignable, expectError, expectType } from 'tsd';
 import { getInjectableComponent2 } from '../../index';
 import {
+  ConsumptionDi,
   createContainer,
   getInjectionToken2,
   getTypedSpecifier,
@@ -403,22 +404,96 @@ expectError(
   />,
 );
 
-// A token bound to scope is declared as a consumption of the component, so
-// that `useInject2` under the component injects it as the component.
-const someTokenBoundToScope = getInjectionToken2<{
+// A component that declares consumptions is given its own `di` as a prop,
+// narrowed to what it declared.
+const someConsumedToken = getInjectionToken2<{
   singleFactory: () => string;
 }>({
-  id: 'some-token-bound-to-scope',
+  id: 'some-consumed-token',
   cardinality: 'one',
   boundToScope: true,
 })();
 
-const SomeComponentConsumingTokenBoundToScope = getInjectableComponent2({
-  id: 'some-component-consuming-token-bound-to-scope',
-  consumptions: [someTokenBoundToScope],
+const someTokenNotConsumed = getInjectionToken2<{
+  singleFactory: () => number;
+}>({
+  id: 'some-token-not-consumed',
+  cardinality: 'one',
+})();
+
+// Unannotated, the prop is typed from the consumptions.
+const SomeComponentWithDi = getInjectableComponent2({
+  id: 'some-component-with-di',
+  consumptions: [someConsumedToken],
+
+  Component: ({ di }) => {
+    expectType<string>(di.inject(someConsumedToken)());
+    expectError(di.inject(someTokenNotConsumed));
+
+    return <div />;
+  },
+});
+
+// Whoever renders the component does not give the `di`.
+expectAssignable<React.ReactElement>(<SomeComponentWithDi />);
+
+// With props of its own, the component annotates them, the `di` among them.
+const SomeComponentWithDiAndProps = getInjectableComponent2({
+  id: 'some-component-with-di-and-props',
+  consumptions: [someConsumedToken],
+
+  Component: ({
+    di,
+    someProp,
+  }: {
+    di: ConsumptionDi<typeof someConsumedToken>;
+    someProp: string;
+  }) => <div>{di.inject(someConsumedToken)() + someProp}</div>,
+});
+
+expectAssignable<React.ReactElement>(
+  <SomeComponentWithDiAndProps someProp="some-string" />,
+);
+
+expectError(<SomeComponentWithDiAndProps />);
+expectError(<SomeComponentWithDiAndProps someProp={42} />);
+
+// A component that declares consumptions need not take the `di`.
+const SomeComponentNotTakingDi = getInjectableComponent2({
+  id: 'some-component-not-taking-di',
+  consumptions: [someConsumedToken],
   Component: ({ someProp }: { someProp: string }) => <div>{someProp}</div>,
 });
 
 expectAssignable<React.ReactElement>(
-  <SomeComponentConsumingTokenBoundToScope someProp="some-string" />,
+  <SomeComponentNotTakingDi someProp="some-string" />,
 );
+
+expectError(<SomeComponentNotTakingDi />);
+
+// Given a token, the token decides the props, and the `di` comes on top.
+const someComponentToken = getInjectionToken2<{
+  singleFactory: () => React.ComponentType<{ someProp: string }>;
+}>({
+  id: 'some-component-token',
+  cardinality: 'zero-or-many',
+})();
+
+const SomeComponentWithDiAndToken = getInjectableComponent2({
+  id: 'some-component-with-di-and-token',
+  consumptions: [someConsumedToken],
+  injectionToken: someComponentToken,
+
+  Component: ({ di, someProp }) => {
+    expectType<string>(someProp);
+    expectType<string>(di.inject(someConsumedToken)());
+
+    return <div />;
+  },
+});
+
+expectAssignable<React.ReactElement>(
+  <SomeComponentWithDiAndToken someProp="some-string" />,
+);
+
+expectError(<SomeComponentWithDiAndToken />);

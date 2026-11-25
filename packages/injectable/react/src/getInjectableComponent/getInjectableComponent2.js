@@ -61,17 +61,40 @@ const getComponentAsInjectableAndAbleToSuspend = (
       ),
     );
 
-  // Decided once, here, so that a component declaring no token bound to scope
-  // renders exactly as it did before there were any.
+  // Decided once, here, so that a component declaring no consumptions renders
+  // exactly as it did before they were taken.
+  if (consumptions === undefined) {
+    return getInjectable2({
+      id,
+      injectionToken,
+      causesSideEffects,
+      tags,
+
+      instantiate: () => getComponent,
+    });
+  }
+
+  // A component that declares consumptions is given its own `di` as a prop:
+  // what it injects through it, it injects as itself, from where it is
+  // registered, wherever it is rendered.
   if (!consumesTokenBoundToScope(consumptions)) {
     return getInjectable2({
       id,
       injectionToken,
       causesSideEffects,
       tags,
-      ...(consumptions === undefined ? {} : { consumptions }),
+      consumptions,
 
-      instantiate: () => getComponent,
+      instantiate: di => () =>
+        forwardRef((props, ref) =>
+          PlaceholderComponent ? (
+            <Suspense fallback={<PlaceholderComponent {...props} />}>
+              <Component {...props} di={di} ref={ref} />
+            </Suspense>
+          ) : (
+            <Component {...props} di={di} ref={ref} />
+          ),
+        ),
     });
   }
 
@@ -82,8 +105,9 @@ const getComponentAsInjectableAndAbleToSuspend = (
     tags,
     consumptions,
 
-    // The component's own `di` is what a hook under it injects a token bound
-    // to scope through: as this component, from where it is registered.
+    // Declaring a token bound to scope also provides the `di` to the hooks
+    // under the component: `useInject2` of such a token, in whatever is
+    // rendered under it, injects as this component.
     instantiate: di => () => {
       const diForHooks = { injectFactory: di.inject };
 
@@ -91,10 +115,10 @@ const getComponentAsInjectableAndAbleToSuspend = (
         <DiOfInjectableComponentProvider value={diForHooks}>
           {PlaceholderComponent ? (
             <Suspense fallback={<PlaceholderComponent {...props} />}>
-              <Component {...props} ref={ref} />
+              <Component {...props} di={di} ref={ref} />
             </Suspense>
           ) : (
-            <Component {...props} ref={ref} />
+            <Component {...props} di={di} ref={ref} />
           )}
         </DiOfInjectableComponentProvider>
       ));
@@ -103,5 +127,4 @@ const getComponentAsInjectableAndAbleToSuspend = (
 };
 
 const consumesTokenBoundToScope = consumptions =>
-  consumptions !== undefined &&
   consumptions.some(consumption => consumption.boundToScope === true);

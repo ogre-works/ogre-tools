@@ -728,6 +728,7 @@ const somePluginInjectable = getInjectable2({
 });
 ```
 
+- **An injectable component of `@ogre-tools/injectable-react` that declares `consumptions` is given its own `di` as the prop `di`**, and injects a token bound to scope through it as itself, wherever it is rendered.
 - **Of the hooks of `@ogre-tools/injectable-react`, only `useInject2` injects a token bound to scope**, and only under an injectable component (`getInjectableComponent2`) that declares a token bound to scope in its `consumptions`. The hook then injects as the nearest such component, from where that component is registered, whichever component the hook is written in. `useInject` refuses the token.
 - **`di.hasRegistrations` and `di.getNumberOfRegistrations` answer for the container**, wherever they are called from: they are shared by everything and know no scope. Use `injectMany` or `injectMaybe` to find out what is there for you.
 - **Injecting a contribution by reference is not affected.** Binding is about resolving the token. Whoever holds the injectable itself can inject it from anywhere, which is how tests and the code that registered it reach it.
