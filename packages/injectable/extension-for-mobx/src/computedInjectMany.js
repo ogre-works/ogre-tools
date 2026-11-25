@@ -81,7 +81,7 @@ const reactiveInstancesFor = ({ id, methodInDiToInjectMany }) =>
       // container instead of for them.
       if (injectionToken.boundToScope === true) {
         throw new Error(
-          `Tried to inject "${injectionToken.id}" reactively, but it is bound to scope, and the helpers that are injected know no scope. Use computedInjectManyForBound2 or computedInjectMaybeForBound2, or their with-meta variants, with the di of the injecting party.`,
+          `Tried to inject "${injectionToken.id}" reactively, but it is bound to scope, and the helpers that are injected know no scope. Use the "computedInjectMany" or "computedInjectMaybe" of the di of the injecting party, or their with-meta variants.`,
         );
       }
 

@@ -3,6 +3,7 @@ import React from 'react';
 import { act, render } from '@testing-library/react';
 import {
   createContainer,
+  getDiMixin,
   getInjectable2,
   getInjectionToken2,
 } from '@ogre-tools/injectable';
@@ -347,6 +348,89 @@ describe('the di of an injectable component', () => {
 
       expect(text).toBe(
         'some-component-beside: instance-of-some-scope-besidesome-component: instance-of-some-scope',
+      );
+    });
+  });
+
+  describe('given a mixin registered in the container, with a member that injects', () => {
+    beforeEach(() => {
+      di.registerMixin(
+        getDiMixin({
+          id: 'some-mixin',
+
+          members: {
+            someInject: di => alias => `injected: ${di.inject(alias)()}`,
+          },
+        }),
+      );
+    });
+
+    it('a component that declares consumptions has the member in its di, and injects with it as itself', () => {
+      const someTokenBoundToScope = getInjectionToken2({
+        id: 'some-token-bound-to-scope',
+        cardinality: 'one',
+        boundToScope: true,
+      })();
+
+      let SomeComponent;
+
+      const someScope = getInjectable2({
+        id: 'some-scope',
+
+        instantiate: di => () => {
+          SomeComponent = getInjectableComponent2({
+            id: 'some-component',
+            consumptions: [someTokenBoundToScope],
+
+            Component: ({ di }) => (
+              <div>{di.someInject(someTokenBoundToScope)}</div>
+            ),
+          });
+
+          di.register(
+            getInjectable2({
+              id: 'some-contribution',
+              injectionToken: someTokenBoundToScope,
+              instantiate: () => () => 'some-instance-of-the-scope',
+            }),
+
+            SomeComponent,
+          );
+        },
+      });
+
+      di.register(someScope);
+      di.inject(someScope);
+
+      expect(getRenderedText(di, <SomeComponent />)).toBe(
+        'injected: some-instance-of-the-scope',
+      );
+    });
+
+    it('given a token the component did not declare, when the member injects it, rendering throws', () => {
+      const someUndeclaredToken = getInjectionToken2({
+        id: 'some-undeclared-token',
+        cardinality: 'one',
+      })();
+
+      const SomeComponent = getInjectableComponent2({
+        id: 'some-component',
+        consumptions: [],
+        Component: ({ di }) => <div>{di.someInject(someUndeclaredToken)}</div>,
+      });
+
+      di.register(
+        SomeComponent,
+
+        getInjectable2({
+          id: 'some-contribution',
+          injectionToken: someUndeclaredToken,
+          instantiate: () => () => 'irrelevant',
+        }),
+      );
+
+      expect(getRenderingError(di, <SomeComponent />)).toContain(
+        'Tried to inject "some-undeclared-token" from "some-component", but it is not a declared consumption.',
       );
     });
   });

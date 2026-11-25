@@ -19,10 +19,16 @@ import {
   computedInjectMaybeWithMetaInjectable,
 } from './computedInjectMaybe';
 
+import { computedInjectMixin } from './computedInjectMixin';
+
 export const registerMobX = di => {
   if (di.hasRegistrations(atomsByTokenInjectable)) {
     return;
   }
+
+  // The reactive injects as members of each `di`. Only a container registers
+  // mixins, so there is nothing to do for anything else given here.
+  di.registerMixin?.(computedInjectMixin);
 
   runInAction(() => {
     di.register(

@@ -617,12 +617,11 @@ expectType<InjectionInstanceWithMeta<number>[]>(
 
 import { getInjectable2 } from "@ogre-tools/injectable";
 
-import {
-  computedInjectManyForBound2,
-  computedInjectManyWithMetaForBound2,
-  computedInjectMaybeForBound2,
-  computedInjectMaybeWithMetaForBound2,
-} from ".";
+const someManyTokenOfPromisesBoundToScope = getInjectionToken2<{ singleFactory: (some: number) => Promise<string> }>({
+  id: "some-many-token-of-promises-bound-to-scope",
+  cardinality: "zero-or-many",
+  boundToScope: true,
+})();
 
 const someManyTokenBoundToScope = getInjectionToken2<{ singleFactory: (some: number) => string }>({
   id: "some-many-token-bound-to-scope",
@@ -646,28 +645,44 @@ const someUndeclaredTokenBoundToScope = getInjectionToken2<{ singleFactory: () =
 
 getInjectable2({
   id: "some-injectable-of-tokens-bound-to-scope",
-  consumptions: [someManyTokenBoundToScope, someMaybeTokenBoundToScope],
+  consumptions: [someManyTokenBoundToScope, someMaybeTokenBoundToScope, someManyTokenOfPromisesBoundToScope],
 
   instantiate: (di) => {
-    expectType<(some: number) => string[]>(computedInjectManyForBound2(di, someManyTokenBoundToScope));
+    expectType<(some: number) => string[]>(di.computedInjectMany(someManyTokenBoundToScope));
 
     expectType<(some: number) => InjectionInstanceWithMeta<string>[]>(
-      computedInjectManyWithMetaForBound2(di, someManyTokenBoundToScope),
+      di.computedInjectManyWithMeta(someManyTokenBoundToScope),
     );
 
-    expectType<() => string | undefined>(computedInjectMaybeForBound2(di, someMaybeTokenBoundToScope));
+    expectType<() => string | undefined>(di.computedInjectMaybe(someMaybeTokenBoundToScope));
 
     expectType<() => InjectionInstanceWithMeta<string> | undefined>(
-      computedInjectMaybeWithMetaForBound2(di, someMaybeTokenBoundToScope),
+      di.computedInjectMaybeWithMeta(someMaybeTokenBoundToScope),
     );
 
+    // The settled kind gives what a promise resolves with.
+    expectType<(some: number) => string[]>(di.computedInjectManySettled(someManyTokenOfPromisesBoundToScope));
+
+    expectType<(some: number) => InjectionInstanceWithMeta<string>[]>(
+      di.computedInjectManySettledWithMeta(someManyTokenOfPromisesBoundToScope),
+    );
+
+    expectError(di.computedInjectManySettled(someMaybeTokenBoundToScope));
+
     // A token that was not declared as a consumption is refused.
-    expectError(computedInjectManyForBound2(di, someUndeclaredTokenBoundToScope));
+    expectError(di.computedInjectMany(someUndeclaredTokenBoundToScope));
 
     // Each helper takes a token of its own cardinality.
-    expectError(computedInjectManyForBound2(di, someMaybeTokenBoundToScope));
-    expectError(computedInjectMaybeForBound2(di, someManyTokenBoundToScope));
+    expectError(di.computedInjectMany(someMaybeTokenBoundToScope));
+    expectError(di.computedInjectMaybe(someManyTokenBoundToScope));
 
     return () => undefined;
   },
 });
+
+// The container's own di has the members too, and injects anything.
+const someRootDi = createContainer("some-container");
+
+expectType<(some: number) => string[]>(someRootDi.computedInjectMany(someManyTokenBoundToScope));
+expectType<() => string | undefined>(someRootDi.computedInjectMaybe(someMaybeTokenBoundToScope));
+expectError(someRootDi.computedInjectMaybe(someManyTokenBoundToScope));

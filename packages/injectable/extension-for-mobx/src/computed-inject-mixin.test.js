@@ -16,13 +16,6 @@ import {
   computedInjectMaybeInjectionToken,
 } from './computedInjectMaybe';
 
-import {
-  computedInjectManyForBound2,
-  computedInjectManyWithMetaForBound2,
-  computedInjectMaybeForBound2,
-  computedInjectMaybeWithMetaForBound2,
-} from './computedInjectForBound';
-
 import { registerMobX } from './registerMobx';
 
 describe('reactive injects of tokens bound to scope', () => {
@@ -77,8 +70,8 @@ describe('reactive injects of tokens bound to scope', () => {
           consumptions: [someToken],
 
           instantiate: di => () => ({
-            many: computedInjectManyForBound2(di, someToken),
-            manyWithMeta: computedInjectManyWithMetaForBound2(di, someToken),
+            many: di.computedInjectMany(someToken),
+            manyWithMeta: di.computedInjectManyWithMeta(someToken),
           }),
         });
 
@@ -186,8 +179,8 @@ describe('reactive injects of tokens bound to scope', () => {
         consumptions: [someToken],
 
         instantiate: di => () =>
-          computedInjectManyForBound2(di, someToken) ===
-          computedInjectManyForBound2(di, someToken),
+          di.computedInjectMany(someToken) ===
+          di.computedInjectMany(someToken),
       });
 
       di.register(someInjectable);
@@ -199,7 +192,7 @@ describe('reactive injects of tokens bound to scope', () => {
       const getMany = di.inject2(computedInjectMany2InjectionToken)(someToken);
 
       expect(() => getMany()).toThrow(
-        'Tried to inject "some-token" reactively, but it is bound to scope, and the helpers that are injected know no scope. Use computedInjectManyForBound2 or computedInjectMaybeForBound2, or their with-meta variants, with the di of the injecting party.',
+        'Tried to inject "some-token" reactively, but it is bound to scope, and the helpers that are injected know no scope. Use the "computedInjectMany" or "computedInjectMaybe" of the di of the injecting party, or their with-meta variants.',
       );
     });
 
@@ -222,7 +215,7 @@ describe('reactive injects of tokens bound to scope', () => {
 
       const someInjectable = getInjectable2({
         id: 'some-injectable',
-        instantiate: di => () => computedInjectManyForBound2(di, someToken),
+        instantiate: di => () => di.computedInjectMany(someToken),
       });
 
       di.register(someInjectable);
@@ -268,8 +261,8 @@ describe('reactive injects of tokens bound to scope', () => {
         consumptions: [someToken],
 
         instantiate: di => () => ({
-          maybe: computedInjectMaybeForBound2(di, someToken),
-          maybeWithMeta: computedInjectMaybeWithMetaForBound2(di, someToken),
+          maybe: di.computedInjectMaybe(someToken),
+          maybeWithMeta: di.computedInjectMaybeWithMeta(someToken),
         }),
       });
 
@@ -343,5 +336,290 @@ describe('reactive injects of tokens bound to scope', () => {
         'Tried to inject "some-token" reactively, but it is bound to scope',
       );
     });
+  });
+});
+
+describe('reactive injects as members of the di', () => {
+  let di;
+
+  beforeEach(() => {
+    di = createContainer('some-container');
+
+    registerMobX(di);
+  });
+
+  describe('given a token of many that is not bound to scope, and a consumer observing its contributions through its di', () => {
+    let someToken;
+    let observed;
+    let someContribution;
+
+    beforeEach(() => {
+      someToken = getInjectionToken2({
+        id: 'some-token',
+        cardinality: 'zero-or-many',
+      })();
+
+      someContribution = getInjectable2({
+        id: 'some-contribution',
+        injectionToken: someToken,
+        instantiate: () => () => 'some-instance',
+      });
+
+      const someConsumer = getInjectable2({
+        id: 'some-consumer',
+        consumptions: [someToken],
+        instantiate: di => () => di.computedInjectMany(someToken),
+      });
+
+      di.register(someConsumer);
+
+      const getContributions = di.inject(someConsumer);
+
+      observed = [];
+
+      autorun(() => {
+        observed.push(getContributions());
+      });
+    });
+
+    it('with nothing contributed, the consumer gets nothing', () => {
+      expect(observed).toEqual([[]]);
+    });
+
+    it('when something is contributed, the consumer gets it', () => {
+      runInAction(() => {
+        di.register(someContribution);
+      });
+
+      expect(observed).toEqual([[], ['some-instance']]);
+    });
+
+    it('when the contribution is deregistered, the consumer gets nothing again', () => {
+      runInAction(() => {
+        di.register(someContribution);
+      });
+
+      runInAction(() => {
+        di.deregister(someContribution);
+      });
+
+      expect(observed).toEqual([[], ['some-instance'], []]);
+    });
+  });
+
+  describe('given a token of many with a parameter, and the container itself observing its contributions', () => {
+    let someToken;
+    let observed;
+
+    beforeEach(() => {
+      someToken = getInjectionToken2({
+        id: 'some-token',
+        cardinality: 'zero-or-many',
+      })();
+
+      observed = [];
+
+      autorun(() => {
+        observed.push(di.computedInjectMany(someToken)('some-parameter'));
+      });
+    });
+
+    it('when something is contributed, the container gets it, for the parameter', () => {
+      runInAction(() => {
+        di.register(
+          getInjectable2({
+            id: 'some-contribution',
+            injectionToken: someToken,
+            instantiate: () => parameter => `instance-for-${parameter}`,
+          }),
+        );
+      });
+
+      expect(observed).toEqual([[], ['instance-for-some-parameter']]);
+    });
+
+    it('asked for again, the container gets the same factory', () => {
+      expect(di.computedInjectMany(someToken)).toBe(
+        di.computedInjectMany(someToken),
+      );
+    });
+
+    it('with meta, the container gets the contributions with their meta', () => {
+      di.register(
+        getInjectable2({
+          id: 'some-contribution',
+          injectionToken: someToken,
+          instantiate: () => parameter => `instance-for-${parameter}`,
+        }),
+      );
+
+      const observedWithMeta = [];
+
+      autorun(() => {
+        observedWithMeta.push(
+          di.computedInjectManyWithMeta(someToken)('some-parameter'),
+        );
+      });
+
+      expect(observedWithMeta[0]).toEqual([
+        {
+          instance: 'instance-for-some-parameter',
+          meta: { id: 'some-contribution' },
+        },
+      ]);
+    });
+  });
+
+  describe('given a token of many whose contributions are promises and values, and a consumer observing them settled through its di', () => {
+    let someToken;
+    let observed;
+    let observedWithMeta;
+    let resolve;
+    let reject;
+    let somePromise;
+    let getSettled;
+
+    beforeEach(() => {
+      someToken = getInjectionToken2({
+        id: 'some-token',
+        cardinality: 'zero-or-many',
+        boundToScope: true,
+      })();
+
+      somePromise = new Promise((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+
+      const someConsumer = getInjectable2({
+        id: 'some-consumer',
+        consumptions: [someToken],
+
+        instantiate: di => () => ({
+          getSettled: di.computedInjectManySettled(someToken),
+          getSettledWithMeta: di.computedInjectManySettledWithMeta(someToken),
+        }),
+      });
+
+      di.register(
+        getInjectable2({
+          id: 'some-value-contribution',
+          injectionToken: someToken,
+          instantiate: () => () => 'some-value',
+        }),
+
+        getInjectable2({
+          id: 'some-promise-contribution',
+          injectionToken: someToken,
+          instantiate: () => () => somePromise,
+        }),
+
+        someConsumer,
+      );
+
+      const consumer = di.inject(someConsumer);
+
+      getSettled = consumer.getSettled;
+
+      observed = [];
+      observedWithMeta = [];
+
+      autorun(() => {
+        try {
+          observed.push(getSettled());
+        } catch (error) {
+          observed.push(error);
+        }
+      });
+
+      autorun(() => {
+        try {
+          observedWithMeta.push(consumer.getSettledWithMeta());
+        } catch (error) {
+          observedWithMeta.push(error);
+        }
+      });
+    });
+
+    it('before the promise settles, the consumer gets the value alone', () => {
+      expect(observed).toEqual([['some-value']]);
+    });
+
+    it('when the promise resolves, the consumer gets what it resolved with, in its place', async () => {
+      resolve('some-resolved-value');
+
+      await somePromise;
+
+      expect(observed).toEqual([
+        ['some-value'],
+        ['some-value', 'some-resolved-value'],
+      ]);
+    });
+
+    it('when the promise resolves, with meta, the consumer gets what it resolved with and its meta', async () => {
+      resolve('some-resolved-value');
+
+      await somePromise;
+
+      expect(observedWithMeta[1]).toEqual([
+        { instance: 'some-value', meta: { id: 'some-value-contribution' } },
+        {
+          instance: 'some-resolved-value',
+          meta: { id: 'some-promise-contribution' },
+        },
+      ]);
+    });
+
+    it('when the promise rejects, reading throws what it rejected with', async () => {
+      const someError = new Error('some-error');
+
+      reject(someError);
+
+      await somePromise.catch(() => {});
+
+      expect(observed).toEqual([['some-value'], someError]);
+    });
+
+    it('when a value is contributed while the promise is pending, the consumer gets that too', () => {
+      runInAction(() => {
+        di.register(
+          getInjectable2({
+            id: 'some-other-value-contribution',
+            injectionToken: someToken,
+            instantiate: () => () => 'some-other-value',
+          }),
+        );
+      });
+
+      expect(observed).toEqual([
+        ['some-value'],
+        ['some-value', 'some-other-value'],
+      ]);
+    });
+
+    it('asked for again, the consumer gets the same factory', () => {
+      expect(di.computedInjectManySettled(someToken)).toBe(
+        di.computedInjectManySettled(someToken),
+      );
+    });
+  });
+
+  it('given a container where MobX was not registered, the di of an injectable does not have the members', () => {
+    const someOtherDi = createContainer('some-other-container');
+
+    const someInjectable = getInjectable2({
+      id: 'some-injectable',
+      instantiate: di => () => typeof di.computedInjectMany,
+    });
+
+    someOtherDi.register(someInjectable);
+
+    expect(someOtherDi.inject(someInjectable)).toBe('undefined');
+  });
+
+  it('when MobX is registered again, does not throw', () => {
+    expect(() => {
+      registerMobX(di);
+    }).not.toThrow();
   });
 });

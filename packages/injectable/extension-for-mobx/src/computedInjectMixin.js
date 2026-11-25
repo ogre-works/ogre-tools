@@ -1,13 +1,17 @@
-import { computed, createAtom } from 'mobx';
+import { action, computed, createAtom, observable } from 'mobx';
+import { getDiMixin } from '@ogre-tools/injectable';
 import { atomsByTokenInjectable } from './computedInjectMany';
 
-// Reactive injects for tokens bound to scope. A token bound to scope is
-// resolved by where the injecting party is registered, and the helpers that
-// are injected (`computedInjectMany2InjectionToken` and the like) inject from
-// an injectable of the container, for whoever calls them. So these take the
-// `di` of the party itself, and inject through it: what is there for that
-// party is what it gets, and what it did not declare as a consumption is
+// Reactive injects as members of the `di`: a mixin, registered by
+// `registerMobX`, that gives each `di` its own `computedInjectMany` and the
+// like. A member injects through the `di` it is read from, so it injects as
+// that party: what is there for that party is what it gets, a token bound to
+// scope included, and what the party did not declare as a consumption is
 // refused, as for any inject of its own.
+//
+// The helpers that are injected instead (`computedInjectMany2InjectionToken`
+// and the like) inject from an injectable of the container, for whoever calls
+// them, which is why they cannot serve a token bound to scope.
 
 const computedKey = Symbol('computed');
 
@@ -80,7 +84,7 @@ const getAtom = (di, injectionToken) => {
   return atom;
 };
 
-const computedInjectForBound2For =
+const computedInjectOfDiFor =
   ({ flavor, methodInDi }) =>
   (di, injectionToken) => {
     const node = getNode(di, flavor, injectionToken);
@@ -102,22 +106,119 @@ const computedInjectForBound2For =
     return node.factory;
   };
 
-export const computedInjectManyForBound2 = computedInjectForBound2For({
+const computedInjectMany = computedInjectOfDiFor({
   flavor: 'many',
   methodInDi: 'injectMany',
 });
 
-export const computedInjectManyWithMetaForBound2 = computedInjectForBound2For({
+const computedInjectManyWithMeta = computedInjectOfDiFor({
   flavor: 'many-with-meta',
   methodInDi: 'injectManyWithMeta',
 });
 
-export const computedInjectMaybeForBound2 = computedInjectForBound2For({
+const computedInjectMaybe = computedInjectOfDiFor({
   flavor: 'maybe',
   methodInDi: 'injectMaybe',
 });
 
-export const computedInjectMaybeWithMetaForBound2 = computedInjectForBound2For({
+const computedInjectMaybeWithMeta = computedInjectOfDiFor({
   flavor: 'maybe-with-meta',
   methodInDi: 'injectMaybeWithMeta',
+});
+
+// The settled kind: every contribution, with a promise among them left out
+// until it settles, and its value in its place from then on. What a promise
+// rejected with is thrown to whoever reads.
+//
+// What has settled is remembered with the factory, so for as long as the `di`
+// is, and observed, so that a promise settling is a change like any other.
+const computedInjectManySettledWithMeta = (di, injectionToken) => {
+  const node = getNode(di, 'many-settled-with-meta', injectionToken);
+
+  if (node.factory === undefined) {
+    const getRaw = computedInjectManyWithMeta(di, injectionToken);
+    const settledByPromise = observable.map([], { deep: false });
+    const awaited = new WeakSet();
+
+    node.factory = (...args) => {
+      const settled = [];
+      const raw = getRaw(...args);
+
+      for (let i = 0; i < raw.length; i++) {
+        const { instance, meta } = raw[i];
+
+        if (!(instance instanceof Promise)) {
+          settled.push(raw[i]);
+
+          continue;
+        }
+
+        if (!awaited.has(instance)) {
+          awaited.add(instance);
+
+          instance.then(
+            action(value => {
+              settledByPromise.set(instance, { status: 'fulfilled', value });
+            }),
+
+            action(reason => {
+              settledByPromise.set(instance, { status: 'rejected', reason });
+            }),
+          );
+        }
+
+        const result = settledByPromise.get(instance);
+
+        if (result === undefined) {
+          continue;
+        }
+
+        if (result.status === 'rejected') {
+          throw result.reason;
+        }
+
+        settled.push({ instance: result.value, meta });
+      }
+
+      return settled;
+    };
+  }
+
+  return node.factory;
+};
+
+const computedInjectManySettled = (di, injectionToken) => {
+  const node = getNode(di, 'many-settled', injectionToken);
+
+  if (node.factory === undefined) {
+    const getSettledWithMeta = computedInjectManySettledWithMeta(
+      di,
+      injectionToken,
+    );
+
+    node.factory = (...args) =>
+      getSettledWithMeta(...args).map(({ instance }) => instance);
+  }
+
+  return node.factory;
+};
+
+// A member of a mixin is a function of the `di` it is read from.
+const asMember = computedInject => di => injectionToken =>
+  computedInject(di, injectionToken);
+
+export const computedInjectMixin = getDiMixin({
+  id: 'computed-inject',
+
+  members: {
+    computedInjectMany: asMember(computedInjectMany),
+    computedInjectManyWithMeta: asMember(computedInjectManyWithMeta),
+    computedInjectMaybe: asMember(computedInjectMaybe),
+    computedInjectMaybeWithMeta: asMember(computedInjectMaybeWithMeta),
+    computedInjectManySettled: asMember(computedInjectManySettled),
+
+    computedInjectManySettledWithMeta: asMember(
+      computedInjectManySettledWithMeta,
+    ),
+  },
 });
