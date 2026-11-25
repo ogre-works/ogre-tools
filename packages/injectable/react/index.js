@@ -11,3 +11,7 @@ export { getInjectionTokenComponent2 } from './src/getInjectionTokenComponent/ge
 export { useInject, useInjectDeferred } from './src/useInject/useInject';
 export { useInject2 } from './src/useInject/useInject2';
 export { useDi } from './src/useDi/useDi';
+export {
+  isInstantiableComponent,
+  getComponentAndConsumptions,
+} from './src/instantiableComponent/instantiableComponent';

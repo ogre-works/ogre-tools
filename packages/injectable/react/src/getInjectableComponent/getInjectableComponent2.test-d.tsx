@@ -1,8 +1,13 @@
 import React from 'react';
 
 import { expectAssignable, expectError, expectType } from 'tsd';
-import { getInjectableComponent2 } from '../../index';
 import {
+  getComponentAndConsumptions,
+  getInjectableComponent2,
+  MaybeInstantiableComponent,
+} from '../../index';
+import {
+  Consumption,
   ConsumptionDi,
   createContainer,
   getInjectionToken2,
@@ -497,3 +502,67 @@ expectAssignable<React.ReactElement>(
 );
 
 expectError(<SomeComponentWithDiAndToken />);
+
+// A bunch factory takes its component plain, or as an instantiable component:
+// an object of the consumptions and the component, which is then given its
+// `di`. The factory makes the injectable component, rendering the component
+// inside one of its own.
+type SomeItemProps = { someId: string; someData: number };
+
+const getSomeInjectableComponentOfItem = <const Cons extends Consumption = never>(
+  given: MaybeInstantiableComponent<SomeItemProps, Cons>,
+) => {
+  const { Component, consumptions } = getComponentAndConsumptions(given);
+
+  return getInjectableComponent2({
+    id: 'some-component-of-item',
+    consumptions,
+
+    Component: ({
+      someItem,
+      di,
+    }: {
+      someItem: string;
+      di?: ConsumptionDi<Cons>;
+    }) => <Component someId={someItem} someData={42} di={di} />,
+  });
+};
+
+// Plain.
+const SomeComponentOfPlainItem = getSomeInjectableComponentOfItem(
+  ({ someId }: SomeItemProps) => <div>{someId}</div>,
+);
+
+expectAssignable<React.ReactElement>(
+  <SomeComponentOfPlainItem someItem="some-item" />,
+);
+
+// Instantiable: the props and the `di` are typed without annotation.
+const SomeComponentOfInstantiableItem = getSomeInjectableComponentOfItem({
+  consumptions: [someConsumedToken],
+
+  Component: ({ di, someId, someData }) => {
+    expectType<string>(someId);
+    expectType<number>(someData);
+    expectType<string>(di.inject(someConsumedToken)());
+    expectError(di.inject(someTokenNotConsumed));
+
+    return <div />;
+  },
+});
+
+expectAssignable<React.ReactElement>(
+  <SomeComponentOfInstantiableItem someItem="some-item" />,
+);
+
+expectError(<SomeComponentOfInstantiableItem />);
+
+// Instantiable with no consumptions: the `di` is given, and injects no tokens.
+getSomeInjectableComponentOfItem({
+  Component: ({ di }) => {
+    expectType<string>(di.id);
+    expectError(di.inject(someConsumedToken));
+
+    return <div />;
+  },
+});

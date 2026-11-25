@@ -181,6 +181,94 @@ export declare function getInjectableComponent2<
   },
 ): InjectableComponent2<Component>;
 
+// With consumptions that may not be there: for a bunch factory making the
+// injectable component of a component it was given either plain or as an
+// `InstantiableComponent` (see `getComponentAndConsumptions`). The component
+// is given its `di` exactly when there are consumptions, if only none.
+export declare function getInjectableComponent2<
+  Props,
+  Cons extends Consumption,
+>(
+  injectable: Omit<
+    Injectable2<() => React.ComponentType<any>>,
+    ExcludedKeys2 | 'consumptions'
+  > & {
+    id: string;
+    consumptions: ReadonlyArray<Cons> | undefined;
+    Component: React.ComponentType<Props & { di?: ConsumptionDi<Cons> }>;
+    PlaceholderComponent?: React.ComponentType<Omit<Props, 'di'>>;
+    injectionToken?: undefined;
+  },
+): InjectableComponent2<React.ComponentType<Omit<Props, 'di'>>>;
+
+export declare function getInjectableComponent2<
+  Component extends React.ComponentType<any>,
+  Cons extends Consumption,
+>(
+  injectable: Omit<
+    Injectable2<() => Component>,
+    ExcludedKeys2 | 'consumptions'
+  > & {
+    id: string;
+    consumptions: ReadonlyArray<Cons> | undefined;
+    Component: React.ComponentType<
+      NoInferFrom<React.ComponentProps<Component>> & {
+        di?: ConsumptionDi<Cons>;
+      }
+    >;
+    PlaceholderComponent?: React.ComponentType<React.ComponentProps<Component>>;
+    injectionToken: InjectionTokenOf<
+      InjectionToken2Base<() => Component, any> & {
+        readonly __abstract?: never;
+      }
+    >;
+  },
+): InjectableComponent2<Component>;
+
+// A component given the way an injectable component is written, as an object
+// of its own: the `consumptions` it injects, and the `Component`, which is
+// given its `di` as the prop `di`, narrowed to what was declared. It is to a
+// component what an `Instantiable` is to a value: a bunch factory takes its
+// component as one, and makes the injectable component for it, so that the
+// component injects as that injectable, from where the bunch is registered.
+//
+//   getSomeInjectableBunch({
+//     Component: {
+//       consumptions: [someInjectionToken],
+//       Component: ({ di, someProp }) => <div>{di.inject(someInjectionToken)()}</div>,
+//     },
+//   });
+export interface InstantiableComponent<
+  Props,
+  Cons extends Consumption = never,
+> {
+  readonly consumptions?: ReadonlyArray<Cons>;
+  readonly Component: React.ComponentType<Props & { di: ConsumptionDi<Cons> }>;
+}
+
+// A component given plain, or as an `InstantiableComponent` when it injects.
+export type MaybeInstantiableComponent<
+  Props,
+  Cons extends Consumption = never,
+> = React.ComponentType<Props> | InstantiableComponent<Props, Cons>;
+
+// Tells an `InstantiableComponent` from a plain component.
+export function isInstantiableComponent<Props, Cons extends Consumption>(
+  value: MaybeInstantiableComponent<Props, Cons> | undefined,
+): value is InstantiableComponent<Props, Cons>;
+
+// What a bunch factory gives `getInjectableComponent2` for a component that
+// is either: the component, and its consumptions, which are there, if only as
+// none, exactly when the component is to be given its `di`. A factory that
+// renders the component inside one of its own hands the `di` it was given on:
+// `<Component {...props} di={di} />`.
+export function getComponentAndConsumptions<Props, Cons extends Consumption>(
+  component: MaybeInstantiableComponent<Props, Cons>,
+): {
+  Component: React.ComponentType<Props & { di?: ConsumptionDi<Cons> }>;
+  consumptions: ReadonlyArray<Cons> | undefined;
+};
+
 export type SpecificInjectionTokenComponent<
   Component extends React.ComponentType<any>,
 > = Component & SpecificInjectionToken<Component>;
