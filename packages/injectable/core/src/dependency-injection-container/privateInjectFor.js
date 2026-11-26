@@ -490,25 +490,45 @@ const getInstance = (
     // existing is a CompositeMap (mixed usage path) — fall through.
   }
 
-  // keyedSingleton / custom lifecycle: full key resolution + cache check.
-  const minimalDi = createMinimalDi(
-    di,
-    injectableToBeInstantiated,
-    injectingInjectable,
-    namespacedIdByInjectableMap,
-    getScopedId,
-    checkForNonMaybeCardinality,
-    ofContainer,
-  );
+  // keyedSingleton / custom lifecycle: key resolution + cache check.
+  //
+  // For the default lifecycle of an injectable2 the key is the parameters
+  // themselves, so it needs neither a call to getInstanceKey nor a `di` to
+  // give it: the `di` is made only when there is something to instantiate,
+  // and an instance that is remembered is found with no allocation at all. A
+  // lifecycle with a getInstanceKey of its own is given a `di`, which it may
+  // use for the key.
+  const isV2DefaultLifecycle =
+    injectableToBeInstantiated.lifecycle._isV2DefaultLifecycle === true;
 
-  const instanceKey = injectableToBeInstantiated.lifecycle.getInstanceKey(
-    minimalDi,
-    ...instantiationParameters,
-  );
+  let minimalDi;
+  let instanceCompositeKey;
 
-  const instanceCompositeKey = isCompositeKey(instanceKey)
-    ? instanceKey.keys
-    : [instanceKey];
+  if (isV2DefaultLifecycle) {
+    instanceCompositeKey =
+      instantiationParameters.length === 0
+        ? singletonCompositeKey
+        : instantiationParameters;
+  } else {
+    minimalDi = createMinimalDi(
+      di,
+      injectableToBeInstantiated,
+      injectingInjectable,
+      namespacedIdByInjectableMap,
+      getScopedId,
+      checkForNonMaybeCardinality,
+      ofContainer,
+    );
+
+    const instanceKey = injectableToBeInstantiated.lifecycle.getInstanceKey(
+      minimalDi,
+      ...instantiationParameters,
+    );
+
+    instanceCompositeKey = isCompositeKey(instanceKey)
+      ? instanceKey.keys
+      : [instanceKey];
+  }
 
   let existingMap = instancesByInjectableMap.get(cacheKey);
 
@@ -517,7 +537,7 @@ const getInstance = (
   // every other keyedSingleton, the slot is either undefined or a
   // CompositeMap, so skip the structural check.
   if (
-    injectableToBeInstantiated.lifecycle._isV2DefaultLifecycle &&
+    isV2DefaultLifecycle &&
     existingMap !== undefined &&
     !isCompositeStorage(existingMap)
   ) {
@@ -531,6 +551,18 @@ const getInstance = (
 
   if (existingInstance !== undefined) {
     return existingInstance;
+  }
+
+  if (minimalDi === undefined) {
+    minimalDi = createMinimalDi(
+      di,
+      injectableToBeInstantiated,
+      injectingInjectable,
+      namespacedIdByInjectableMap,
+      getScopedId,
+      checkForNonMaybeCardinality,
+      ofContainer,
+    );
   }
 
   const newInstance = instantiate(

@@ -82,7 +82,28 @@ export class CompositeMap {
       return undefined;
     }
 
-    return this.#get(this.#internalMap, key);
+    // The lookup of every inject with parameters: walked in place, without
+    // copying the rest of the key for each level.
+    const last = key.length - 1;
+    let mapEntry = this.#internalMap;
+
+    for (let i = 0; i < last; i++) {
+      const part = key[i];
+
+      mapEntry = (
+        isObjectKey(part) ? mapEntry.weakChildren : mapEntry.children
+      ).get(part);
+
+      if (mapEntry === undefined) {
+        return undefined;
+      }
+    }
+
+    const lastPart = key[last];
+
+    return (isObjectKey(lastPart) ? mapEntry.weakLayer : mapEntry.layer).get(
+      lastPart,
+    );
   }
 
   #has(mapEntry, key) {
