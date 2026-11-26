@@ -615,7 +615,7 @@ expectType<InjectionInstanceWithMeta<number>[]>(
 // Reactive injects for tokens bound to scope: through the di of the party
 // ---------------------------------------------------------------------------
 
-import { getInjectable2 } from "@ogre-tools/injectable";
+import { getInjectable2, getTypedSpecifier, type TypedSpecifierType, type TypedSpecifierWithType } from "@ogre-tools/injectable";
 
 const someManyTokenOfPromisesBoundToScope = getInjectionToken2<{ singleFactory: (some: number) => Promise<string> }>({
   id: "some-many-token-of-promises-bound-to-scope",
@@ -720,3 +720,101 @@ getInjectable({
     return "irrelevant";
   },
 });
+
+// ---------------------------------------------------------------------------
+// The members of the di, with tokens of generic and otherwise involved shapes
+// ---------------------------------------------------------------------------
+
+const someGenericTokenOfPromises2 = getInjectionToken2<{
+  singleFactory: <T>(value: T) => Promise<T>;
+  manyFactory: <T>(value: T) => Promise<T>[];
+  singleMetaFactory: <T>(value: T) => InjectionInstanceWithMeta<Promise<T>>;
+  manyMetaFactory: <T>(value: T) => InjectionInstanceWithMeta<Promise<T>>[];
+}>({
+  cardinality: "zero-or-many",
+  id: "some-generic-token-of-promises-2",
+})();
+
+const someAbstractToken2 = getInjectionToken2<{ singleFactory: (some: number) => unknown }>({
+  id: "some-abstract-token-2",
+  cardinality: "zero-or-many",
+})(<S extends TypedSpecifierWithType<"someTypeOfInstance">>(specifier: S) =>
+  getInjectionToken2<{ singleFactory: (some: number) => TypedSpecifierType<"someTypeOfInstance", S> }>({
+    id: specifier,
+    speciality: specifier,
+    cardinality: "zero-or-many",
+  })(),
+);
+
+const someBooleanSpecifier = getTypedSpecifier<{ someTypeOfInstance: boolean }>()("some-boolean-specifier");
+
+getInjectable2({
+  id: "some-injectable-of-involved-tokens",
+
+  consumptions: [
+    someGenericToken2,
+    someGenericMaybeToken2,
+    wrapToken2,
+    tupleToken2,
+    someManyTokenBoundToScope,
+    someGenericTokenOfPromises2,
+    someAbstractToken2,
+  ],
+
+  instantiate: (di) => {
+    // A generic many-factory stays generic: T is decided at each call.
+    const getMany = di.computedInjectMany(someGenericToken2);
+
+    expectType<<T>(value: T) => T[]>(getMany);
+    expectType<boolean[]>(getMany(false));
+    expectType<string[]>(getMany("some-string" as string));
+
+    const getWrapped = di.computedInjectMany(wrapToken2);
+
+    expectType<WrapManyFactory>(getWrapped);
+    expectType<{ wrapped: "some-literal" }[]>(getWrapped("some-literal"));
+
+    // Several parameters.
+    expectType<(a: string, b: string) => [string, string][]>(di.computedInjectMany(tupleToken2));
+    expectError(di.computedInjectMany(tupleToken2)("some-string", 42));
+
+    // A generic maybe-factory stays generic.
+    const getMaybe = di.computedInjectMaybe(someGenericMaybeToken2);
+
+    expectType<<T>(value: T) => T | undefined>(getMaybe);
+    expectType<42 | undefined>(getMaybe(42));
+
+    // The with-meta kinds give the declared generic shapes.
+    expectType<<T>(value: T) => InjectionInstanceWithMeta<T>[]>(
+      di.computedInjectManyWithMeta(someGenericToken2),
+    );
+
+    expectType<<T>(value: T) => InjectionInstanceWithMeta<T> | undefined>(
+      di.computedInjectMaybeWithMeta(someGenericMaybeToken2),
+    );
+
+    // An abstract token gives the contributions of all its specific ones,
+    // and a specific one, made of a typed specifier, gives those of its own type.
+    expectType<(some: number) => unknown[]>(di.computedInjectMany(someAbstractToken2));
+
+    expectType<(some: number) => boolean[]>(
+      di.computedInjectMany(someAbstractToken2.for(someBooleanSpecifier)),
+    );
+
+    // The settled kind has no shape declared in the token to give as it is,
+    // so its shape is derived from the factory of one, and a generic there
+    // widens to its constraint.
+    expectType<(value: unknown) => unknown[]>(di.computedInjectManySettled(someGenericTokenOfPromises2));
+
+    return () => undefined;
+  },
+});
+
+// The same holds for the container's own di.
+expectType<<T>(value: T) => T[]>(someRootDi.computedInjectMany(someGenericToken2));
+expectType<WrapManyFactory>(someRootDi.computedInjectMany(wrapToken2));
+expectType<<T>(value: T) => T | undefined>(someRootDi.computedInjectMaybe(someGenericMaybeToken2));
+
+expectType<<T>(value: T) => InjectionInstanceWithMeta<T>[]>(
+  someRootDi.computedInjectManyWithMeta(someGenericToken2),
+);
