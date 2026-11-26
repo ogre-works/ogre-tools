@@ -598,8 +598,8 @@ const abstractToken = getInjectionToken2<Format>({
   id: "formatter",
   cardinality: "zero-or-many",
 })((specifier: string) =>
-  // A specific token is made with `speciality`. Declaring no cardinality of
-  // its own, it would inherit the general token's; here it declares "one".
+  // A specific token is made with `speciality`, and declares its cardinality
+  // as any token does; here "one", where the general token is of many.
   getInjectionToken2<Format>({
     id: specifier,
     speciality: specifier,
@@ -643,7 +643,7 @@ Key properties:
 
 - **Enforced from both ends.** Upper bounds are enforced when registering: a second implementation of a `one` or `zero-or-one` token is rejected there, so it cannot be violated later. Lower bounds are checked by [`di.validate()`](#divalidate), since registration order must not matter.
 - **Counted per token, not per family.** The bound counts implementations registered against that exact token, so `someToken.for("a")` and `someToken.for("b")` each get their own — specialization is never outlawed by the general token's bound.
-- **Declared per token, and inherited by `.for()` children.** A family whose specific tokens have a different arity than its general one is common — many implementations under the general token, exactly one per specifier — and the factory that builds the specific tokens declares their cardinality, the same way any token declares its own:
+- **Declared per token, by `.for()` children too.** A family whose specific tokens have a different arity than its general one is common — many implementations under the general token, exactly one per specifier — and the factory that builds the specific tokens declares their cardinality, the same way any token declares its own:
 
 ```ts
 type Handle = { singleFactory: (event: Event) => void };
@@ -663,7 +663,7 @@ di.injectMany(handlerToken);            // every handler
 di.inject(handlerToken.for("click"));   // the click handler
 ```
 
-  A specific token that declares no cardinality inherits its general token's.
+  A specific token of the same arity as its general one declares that cardinality again. One made with no cardinality is deprecated: at runtime it takes its general token's, but its type cannot, since `.for()` keeps the signature of the factory it was given. So the type does not say which cardinality the token is of, and the `di` of an injectable2 refuses it in every way to inject.
 
 - **Resolved per call.** The factories returned by `injectMany2` and `injectMaybe2` re-resolve on every invocation, so an implementation registered later starts being returned, and one deregistered stops being.
 - **Footgun.** `injectMaybe2` cannot distinguish "nothing registered" from "the implementation returned `undefined`". If that difference matters, return a wrapper the implementation can fill.

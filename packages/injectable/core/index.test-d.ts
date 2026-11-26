@@ -2447,7 +2447,8 @@ expectError(
   })(),
 );
 
-// a specific token may omit the cardinality, inheriting its family's
+// a specific token made with no cardinality, which is deprecated, is typed as
+// of every cardinality: its type cannot take its family's
 expectType<Cardinality | undefined>(
   getInjectionToken2<{ singleFactory: GetGreeting }>({
     id: 'inheriting-specific',
@@ -4428,6 +4429,69 @@ declare module '.' {
       expectError(di.someInjectOfSomeMixin(someDeclaredToken));
 
       return 'irrelevant';
+    },
+  });
+}
+
+// --- A specific token declares its cardinality ---
+{
+  type Format = { singleFactory: (some: number) => string };
+
+  // Deprecated: made with no cardinality, the specific token takes its
+  // general token's at runtime only.
+  const someFamilyOfUndeclared = getInjectionToken2<Format>({
+    id: 'some-family-of-undeclared',
+    cardinality: 'zero-or-many',
+  })((specifier: string) =>
+    getInjectionToken2<Format>({ id: specifier, speciality: specifier })(),
+  );
+
+  const someFamilyOfSame = getInjectionToken2<Format>({
+    id: 'some-family-of-same',
+    cardinality: 'zero-or-many',
+  })((specifier: string) =>
+    getInjectionToken2<Format>({
+      id: specifier,
+      speciality: specifier,
+      cardinality: 'zero-or-many',
+    })(),
+  );
+
+  // A specific token may be of a cardinality of its own.
+  const someFamilyOfOwn = getInjectionToken2<Format>({
+    id: 'some-family-of-own',
+    cardinality: 'zero-or-many',
+  })((specifier: string) =>
+    getInjectionToken2<Format>({
+      id: specifier,
+      speciality: specifier,
+      cardinality: 'one',
+    })(),
+  );
+
+  getInjectable2({
+    id: 'some-injectable-of-specific-tokens',
+    consumptions: [someFamilyOfUndeclared, someFamilyOfSame, someFamilyOfOwn],
+
+    instantiate: di => {
+      // No way to inject takes a specific token of no declared cardinality.
+      expectError(di.inject(someFamilyOfUndeclared.for('some-specifier')));
+      expectError(di.injectMaybe(someFamilyOfUndeclared.for('some-specifier')));
+      expectError(di.injectMany(someFamilyOfUndeclared.for('some-specifier')));
+      expectError(di.injectManyWithMeta(someFamilyOfUndeclared.for('some-specifier')));
+
+      // Declared, it is injected as its cardinality says.
+      expectType<(some: number) => string[]>(
+        di.injectMany(someFamilyOfSame.for('some-specifier')),
+      );
+
+      expectType<(some: number) => string>(
+        di.inject(someFamilyOfOwn.for('some-specifier')),
+      );
+
+      expectError(di.injectMany(someFamilyOfOwn.for('some-specifier')));
+
+      return () => undefined;
     },
   });
 }

@@ -1632,8 +1632,16 @@ export function getInjectionToken2<Bag extends Token2CreatorExactSlots<Bag>>(
 ): InjectionToken2FactoryCallFromSlots<Bag, 'one-or-many'>;
 
 // The speciality-carrying bag overloads mirror the positional speciality
-// overloads, including the no-cardinality variant for leaves that inherit
-// their arity from the `.for()` of the general token that produced them.
+// overloads. A specific token declares its cardinality, as any token does:
+// the same as its general token's, or one of its own, as for a family of
+// many implementations with exactly one for each specifier.
+//
+// The last overload, with no cardinality, is deprecated. At runtime such a
+// token takes the cardinality of the general token whose `.for()` made it,
+// but its type cannot: `.for()` is the given factory with its own, possibly
+// generic, signature, and what a generic function returns cannot be rewritten
+// without losing its generics. So the type is of every cardinality at once,
+// and no way to inject through the `di` of an injectable2 takes it.
 export function getInjectionToken2<Bag extends Token2CreatorExactSlots<Bag>>(
   options: GetInjectionToken2OptionsWithoutFactory & {
     speciality: any;
@@ -1658,6 +1666,11 @@ export function getInjectionToken2<Bag extends Token2CreatorExactSlots<Bag>>(
     cardinality: Token2CreatorCardinality<Bag, 'one-or-many'>;
   },
 ): SpecificInjectionToken2FactoryCallFromSlots<Bag, 'one-or-many'>;
+/**
+ * @deprecated Declare the `cardinality` of the specific token. Without one,
+ * the token takes its general token's cardinality at runtime, but its type
+ * does not, and the `di` of an injectable2 refuses to inject it.
+ */
 export function getInjectionToken2<Bag extends Token2CreatorExactSlots<Bag>>(
   options: GetInjectionToken2OptionsWithoutFactory & {
     speciality: any;

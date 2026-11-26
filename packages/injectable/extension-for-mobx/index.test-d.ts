@@ -818,3 +818,27 @@ expectType<<T>(value: T) => T | undefined>(someRootDi.computedInjectMaybe(someGe
 expectType<<T>(value: T) => InjectionInstanceWithMeta<T>[]>(
   someRootDi.computedInjectManyWithMeta(someGenericToken2),
 );
+
+// A specific token declares its cardinality: one made with none, which is
+// deprecated, is refused by the members, as by every way to inject.
+const someFamilyOfUndeclared2 = getInjectionToken2<{ singleFactory: (some: number) => string }>({
+  id: "some-family-of-undeclared-2",
+  cardinality: "zero-or-many",
+})((specifier: string) =>
+  getInjectionToken2<{ singleFactory: (some: number) => string }>({ id: specifier, speciality: specifier })(),
+);
+
+getInjectable2({
+  id: "some-injectable-of-undeclared-specific-tokens",
+  consumptions: [someFamilyOfUndeclared2],
+
+  instantiate: (di) => {
+    expectType<(some: number) => string[]>(di.computedInjectMany(someFamilyOfUndeclared2));
+
+    expectError(di.computedInjectMany(someFamilyOfUndeclared2.for("some-specifier")));
+    expectError(di.computedInjectMaybe(someFamilyOfUndeclared2.for("some-specifier")));
+    expectError(di.computedInjectManySettled(someFamilyOfUndeclared2.for("some-specifier")));
+
+    return () => undefined;
+  },
+});
