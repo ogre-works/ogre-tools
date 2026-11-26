@@ -270,7 +270,13 @@ export default containerId => {
   const membersOfMixins = new Map();
   const idOfMixinByNameOfMember = new Map();
   const registeredMixins = new Set();
-  const ofContainer = { getScopedId, membersOfMixins };
+  const ofContainer = {
+    getScopedId,
+    membersOfMixins,
+    // The `di` given to a lifecycle for telling the key of an instance, kept
+    // for each injectable and each party injecting it.
+    disForKeysByInjectable: new WeakMap(),
+  };
 
   const nonDecoratedPrivateInjectUnknownMeta = privateInjectFor({
     getInjectablesToInject,
@@ -550,6 +556,7 @@ export default containerId => {
     injectablesByInjectionToken.clear();
     namespacedIdByInjectableMap.clear();
     childrenByParentMap.clear();
+    ofContainer.disForKeysByInjectable = new WeakMap();
     decoratorCache.injection = null;
     decoratorCache.preInject = null;
     syncInjectWiring();

@@ -110,5 +110,31 @@ describe('remembered-instances.performance', () => {
         10000,
       );
     });
+    it(`injecting a keyed singleton that is ${kind} 2M times is quick enough`, () => {
+      measure(
+        `inject a keyed singleton that is ${kind}, 2M`,
+        () => {
+          const di = createContainer('some-container');
+
+          const someInjectable = getInjectable({
+            id: 'some-injectable',
+            instantiate: getInstance,
+
+            lifecycle: lifecycleEnum.keyedSingleton({
+              getInstanceKey: (di, parameter) => parameter,
+            }),
+          });
+
+          di.register(someInjectable);
+          di.inject(someInjectable, 'some-parameter');
+
+          return { di, someInjectable };
+        },
+        ({ di, someInjectable }) => {
+          for (let i = 0; i < N; i++) di.inject(someInjectable, 'some-parameter');
+        },
+        10000,
+      );
+    });
   });
 });

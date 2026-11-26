@@ -510,18 +510,44 @@ const getInstance = (
         ? singletonCompositeKey
         : instantiationParameters;
   } else {
-    minimalDi = createMinimalDi(
-      di,
+    // A `di` is nothing but what it was made for: the injectable, and the
+    // party injecting it, which its `sourceNamespace` is of. So the one given
+    // for telling the key is made once for the two and kept, instead of anew
+    // for each inject, which for an instance that is remembered was all the
+    // making there was. An instantiation is still given a `di` of its own.
+    const injectingId = namespacedIdByInjectableMap.get(injectingInjectable);
+
+    let disForKeys = ofContainer.disForKeysByInjectable.get(
       injectableToBeInstantiated,
-      injectingInjectable,
-      namespacedIdByInjectableMap,
-      getScopedId,
-      checkForNonMaybeCardinality,
-      ofContainer,
     );
 
+    if (disForKeys === undefined) {
+      disForKeys = new Map();
+
+      ofContainer.disForKeysByInjectable.set(
+        injectableToBeInstantiated,
+        disForKeys,
+      );
+    }
+
+    let diForKey = disForKeys.get(injectingId);
+
+    if (diForKey === undefined) {
+      diForKey = createMinimalDi(
+        di,
+        injectableToBeInstantiated,
+        injectingInjectable,
+        namespacedIdByInjectableMap,
+        getScopedId,
+        checkForNonMaybeCardinality,
+        ofContainer,
+      );
+
+      disForKeys.set(injectingId, diForKey);
+    }
+
     const instanceKey = injectableToBeInstantiated.lifecycle.getInstanceKey(
-      minimalDi,
+      diForKey,
       ...instantiationParameters,
     );
 
