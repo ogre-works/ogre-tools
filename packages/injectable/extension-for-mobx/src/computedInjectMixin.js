@@ -13,11 +13,15 @@ import { atomsByTokenInjectable } from './computedInjectMany';
 // and the like) inject from an injectable of the container, for whoever calls
 // them, which is why they cannot serve a token bound to scope.
 
-const computedKey = Symbol('computed');
-
 // The factories and their computeds are remembered for as long as the `di`
-// is, by the token and then by each argument, so that asking again is a
-// lookup, as it is for the helpers that are injected.
+// is, by the token and then by each argument in turn, so that asking again is
+// a lookup, as it is for the helpers that are injected.
+//
+// An argument is told from another as a `Map` tells its keys: a primitive by
+// its value, and an object or a function by its reference. One that is an
+// object or a function is held weakly, so that a computed is let go of with
+// an argument it was for: an object made anew for each read gets a computed
+// of its own each time, and none of them is kept.
 const nodesByDi = new WeakMap();
 
 const getNode = (di, flavor, injectionToken) => {
@@ -38,35 +42,60 @@ const getNode = (di, flavor, injectionToken) => {
   let node = byToken.get(injectionToken);
 
   if (node === undefined) {
-    node = { factory: undefined, byArgument: new Map() };
+    node = { factory: undefined, ofArguments: getNodeOfArguments() };
     byToken.set(injectionToken, node);
   }
 
   return node;
 };
 
-const getComputed = (byArgument, args, create) => {
-  let current = byArgument;
+const getNodeOfArguments = () => ({
+  computed: undefined,
+  byPrimitive: undefined,
+  byReference: undefined,
+});
+
+const getComputed = (ofArguments, args, create) => {
+  let current = ofArguments;
 
   for (let i = 0; i < args.length; i++) {
-    let next = current.get(args[i]);
+    const arg = args[i];
+    const type = typeof arg;
 
-    if (next === undefined) {
-      next = new Map();
-      current.set(args[i], next);
+    let next;
+
+    if ((type === 'object' && arg !== null) || type === 'function') {
+      if (current.byReference === undefined) {
+        current.byReference = new WeakMap();
+      }
+
+      next = current.byReference.get(arg);
+
+      if (next === undefined) {
+        next = getNodeOfArguments();
+        current.byReference.set(arg, next);
+      }
+    } else {
+      if (current.byPrimitive === undefined) {
+        current.byPrimitive = new Map();
+      }
+
+      next = current.byPrimitive.get(arg);
+
+      if (next === undefined) {
+        next = getNodeOfArguments();
+        current.byPrimitive.set(arg, next);
+      }
     }
 
     current = next;
   }
 
-  let existing = current.get(computedKey);
-
-  if (existing === undefined) {
-    existing = create();
-    current.set(computedKey, existing);
+  if (current.computed === undefined) {
+    current.computed = create();
   }
 
-  return existing;
+  return current.computed;
 };
 
 // The same atom the injected helpers observe, which the callbacks of
@@ -94,7 +123,7 @@ const computedInjectOfDiFor =
       const inject = di[methodInDi](injectionToken);
 
       node.factory = (...args) =>
-        getComputed(node.byArgument, args, () =>
+        getComputed(node.ofArguments, args, () =>
           computed(() => {
             atom.reportObserved();
 

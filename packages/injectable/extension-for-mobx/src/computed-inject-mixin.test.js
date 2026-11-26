@@ -18,6 +18,13 @@ import {
 
 import { registerMobX } from './registerMobx';
 
+// Garbage collection on demand, which a test of what is held weakly needs.
+const getGarbageCollector = () => {
+  require('v8').setFlagsFromString('--expose-gc');
+
+  return require('vm').runInNewContext('gc');
+};
+
 describe('reactive injects of tokens bound to scope', () => {
   let di;
 
@@ -601,6 +608,124 @@ describe('reactive injects as members of the di', () => {
       expect(di.computedInjectManySettled(someToken)).toBe(
         di.computedInjectManySettled(someToken),
       );
+    });
+  });
+
+  describe('given a token of many with parameters, a contribution that counts how many times it is asked, and reads that are observed', () => {
+    let getValues;
+    let timesAsked;
+
+    // Reads each of the given sets of arguments while observed, as a
+    // computed is kept only for as long as something observes it.
+    const readObserved = (...setsOfArguments) => {
+      const dispose = autorun(() => {
+        setsOfArguments.forEach(args => getValues(...args));
+      });
+
+      return dispose;
+    };
+
+    beforeEach(() => {
+      const someToken = getInjectionToken2({
+        id: 'some-token',
+        cardinality: 'zero-or-many',
+      })();
+
+      timesAsked = 0;
+
+      di.register(
+        getInjectable2({
+          id: 'some-contribution',
+          injectionToken: someToken,
+
+          instantiate: () => () => {
+            timesAsked++;
+
+            return 'some-instance';
+          },
+        }),
+      );
+
+      getValues = di.computedInjectMany(someToken);
+    });
+
+    it('when read twice with the same primitive, the contribution is asked once', () => {
+      readObserved(['some-parameter'], ['some-parameter']);
+
+      expect(timesAsked).toBe(1);
+    });
+
+    it('when read with different primitives, the contribution is asked for each', () => {
+      readObserved(['some-parameter'], ['some-other-parameter']);
+
+      expect(timesAsked).toBe(2);
+    });
+
+    it('when read twice with the same object, the contribution is asked once', () => {
+      const someObject = { some: 'object' };
+
+      readObserved([someObject], [someObject]);
+
+      expect(timesAsked).toBe(1);
+    });
+
+    it('when read with objects that are alike but not the same, the contribution is asked for each', () => {
+      readObserved([{ some: 'object' }], [{ some: 'object' }]);
+
+      expect(timesAsked).toBe(2);
+    });
+
+    it('when read twice with the same function, the contribution is asked once', () => {
+      const someFunction = () => {};
+
+      readObserved([someFunction], [someFunction]);
+
+      expect(timesAsked).toBe(1);
+    });
+
+    it('when read twice with the same primitive and object together, the contribution is asked once', () => {
+      const someObject = { some: 'object' };
+
+      readObserved(['some-parameter', someObject], ['some-parameter', someObject]);
+
+      expect(timesAsked).toBe(1);
+    });
+
+    it('when read with the same object but another primitive beside it, the contribution is asked for each', () => {
+      const someObject = { some: 'object' };
+
+      readObserved([someObject, 'some-parameter'], [someObject, 'some-other-parameter']);
+
+      expect(timesAsked).toBe(2);
+    });
+
+    it('when read with null and with undefined, the contribution is asked for each', () => {
+      readObserved([null], [undefined], [null], [undefined]);
+
+      expect(timesAsked).toBe(2);
+    });
+
+    it('when an object it was read with is no longer held by anything else, the object is let go of', async () => {
+      const collect = getGarbageCollector();
+
+      // In a function of its own, for nothing here to hold the object.
+      const readWithAnObject = () => {
+        const someObject = { some: 'object' };
+        const dispose = readObserved(['some-parameter', someObject]);
+
+        dispose();
+
+        return new WeakRef(someObject);
+      };
+
+      const reference = readWithAnObject();
+
+      // What a WeakRef refers to is kept until the job that made it is over.
+      await new Promise(resolve => require('node:timers').setImmediate(resolve));
+
+      collect();
+
+      expect(reference.deref()).toBe(undefined);
     });
   });
 

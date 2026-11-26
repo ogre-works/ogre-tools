@@ -60,6 +60,8 @@ Key properties:
 - **They are in every `di` of the container:** the one an injectable2 is instantiated with, the one an injectable component of `@ogre-tools/injectable-react` is given as a prop, and the container's own, where `di.computedInjectMany(token)` injects anything.
 - **Asking again gives the same function.** For the same `di` and token, the function is the same, and for the same parameters it reads the same computed.
 - **One computed for each set of parameters,** each reacting to registrations.
+- **Parameters are told apart as a `Map` tells its keys:** a primitive by its value, and an object or a function by its reference. Two objects that are alike are two sets of parameters, each with a computed of its own, so a parameter that is an object should be the same object from one read to the next: one made anew for each read, as `getValues({ id })` in a render is, never reads a computed that was there before.
+- **A computed is let go of with its parameters.** A parameter that is an object or a function is held weakly, so a computed for one goes when the object does. Computeds for primitives stay for as long as the `di` does.
 - **Several registrations in one MobX action are one change** to whatever observes.
 - **A specific token is observed on its own.** Observing `someToken.for(x)` reacts to that specific token alone. Observing the general token reacts to every specific one too.
 - **The settled kind throws what a promise rejected with,** to whoever reads.
