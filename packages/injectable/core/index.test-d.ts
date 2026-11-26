@@ -4362,3 +4362,72 @@ import { getDiMixin, type DiMixin, type DiMixinMember } from '.';
     },
   });
 }
+
+// --- Typing the members of a mixin of one's own ---
+import type * as OfInjectable from '.';
+
+// The package that has the mixin declares its members on the di of an
+// injecting party, and on the container's own di.
+declare module '.' {
+  interface ConsumptionDi<Cons extends OfInjectable.Consumption = never> {
+    someInjectOfSomeMixin: <F extends OfInjectable.Factory>(
+      alias: OfInjectable.Consumable<Cons> & OfInjectable.Alias2<F>,
+    ) => F;
+  }
+
+  interface DiContainer {
+    someInjectOfSomeMixin: <F extends OfInjectable.Factory>(
+      alias: OfInjectable.Alias2<F>,
+    ) => F;
+  }
+}
+
+{
+  const someDeclaredToken = getInjectionToken2<{ singleFactory: () => string }>({
+    id: 'some-token-declared-for-a-mixin',
+    cardinality: 'one',
+  })();
+
+  // Of a shape of its own: types tell tokens apart by shape alone.
+  const someUndeclaredToken = getInjectionToken2<{
+    singleFactory: () => { some: 'shape-of-undeclared' };
+  }>({
+    id: 'some-token-not-declared-for-a-mixin',
+    cardinality: 'one',
+  })();
+
+  getInjectable2({
+    id: 'some-injectable-reading-a-member-of-a-mixin',
+    consumptions: [someDeclaredToken],
+
+    instantiate: di => {
+      // The member is there in the di of a v2 injectable, typed by what was declared.
+      expectType<() => string>(di.someInjectOfSomeMixin(someDeclaredToken));
+
+      // A token that was not declared as a consumption is refused, as for an inject.
+      expectError(di.someInjectOfSomeMixin(someUndeclaredToken));
+
+      return () => undefined;
+    },
+  });
+
+  // The container's own di has the member too, and takes anything.
+  const someContainer = createContainer('some-container');
+
+  expectType<() => string>(someContainer.someInjectOfSomeMixin(someDeclaredToken));
+
+  expectType<() => { some: 'shape-of-undeclared' }>(
+    someContainer.someInjectOfSomeMixin(someUndeclaredToken),
+  );
+
+  // The di of a v1 injectable gets no members of mixins.
+  getInjectable({
+    id: 'some-v1-injectable-reading-a-member-of-a-mixin',
+
+    instantiate: di => {
+      expectError(di.someInjectOfSomeMixin(someDeclaredToken));
+
+      return 'irrelevant';
+    },
+  });
+}

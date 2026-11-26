@@ -566,3 +566,44 @@ getSomeInjectableComponentOfItem({
     return <div />;
   },
 });
+
+// The members of mixins are there in the `di` prop, as in the `di` of any v2
+// injectable: the package that has a mixin declares them on `ConsumptionDi`.
+declare module '@ogre-tools/injectable' {
+  interface ConsumptionDi<
+    Cons extends import('@ogre-tools/injectable').Consumption = never,
+  > {
+    someInjectOfSomeMixin: <F extends (...args: any[]) => any>(
+      alias: import('@ogre-tools/injectable').Consumable<Cons> &
+        import('@ogre-tools/injectable').Alias2<F>,
+    ) => F;
+  }
+}
+
+getInjectableComponent2({
+  id: 'some-component-reading-a-member-of-a-mixin',
+  consumptions: [someConsumedToken],
+
+  Component: ({ di }) => {
+    expectType<() => string>(di.someInjectOfSomeMixin(someConsumedToken));
+
+    // A token that was not declared as a consumption is refused, as for an inject.
+    expectError(di.someInjectOfSomeMixin(someTokenNotConsumed));
+
+    return <div />;
+  },
+});
+
+// Annotated, the prop has the members too.
+getInjectableComponent2({
+  id: 'some-component-with-props-reading-a-member-of-a-mixin',
+  consumptions: [someConsumedToken],
+
+  Component: ({
+    di,
+    someProp,
+  }: {
+    di: ConsumptionDi<typeof someConsumedToken>;
+    someProp: string;
+  }) => <div>{di.someInjectOfSomeMixin(someConsumedToken)() + someProp}</div>,
+});

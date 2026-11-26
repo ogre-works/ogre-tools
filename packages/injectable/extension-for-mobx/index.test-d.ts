@@ -686,3 +686,37 @@ const someRootDi = createContainer("some-container");
 expectType<(some: number) => string[]>(someRootDi.computedInjectMany(someManyTokenBoundToScope));
 expectType<() => string | undefined>(someRootDi.computedInjectMaybe(someMaybeTokenBoundToScope));
 expectError(someRootDi.computedInjectMaybe(someManyTokenBoundToScope));
+
+// The with-meta and settled members are there in the container's own di as well.
+expectType<(some: number) => InjectionInstanceWithMeta<string>[]>(
+  someRootDi.computedInjectManyWithMeta(someManyTokenBoundToScope),
+);
+
+expectType<() => InjectionInstanceWithMeta<string> | undefined>(
+  someRootDi.computedInjectMaybeWithMeta(someMaybeTokenBoundToScope),
+);
+
+expectType<(some: number) => string[]>(
+  someRootDi.computedInjectManySettled(someManyTokenOfPromisesBoundToScope),
+);
+
+expectType<(some: number) => InjectionInstanceWithMeta<string>[]>(
+  someRootDi.computedInjectManySettledWithMeta(someManyTokenOfPromisesBoundToScope),
+);
+
+expectError(someRootDi.computedInjectManySettled(someMaybeTokenBoundToScope));
+
+// The di of a v1 injectable gets no members of mixins.
+import { getInjectable } from "@ogre-tools/injectable";
+
+getInjectable({
+  id: "some-v1-injectable-of-tokens-bound-to-scope",
+
+  instantiate: (di) => {
+    expectError(di.computedInjectMany(someManyTokenBoundToScope));
+    expectError(di.computedInjectMaybe(someMaybeTokenBoundToScope));
+    expectError(di.computedInjectManySettled(someManyTokenOfPromisesBoundToScope));
+
+    return "irrelevant";
+  },
+});
