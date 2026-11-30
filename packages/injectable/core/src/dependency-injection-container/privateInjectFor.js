@@ -305,6 +305,48 @@ const instantiate = (
   namespacedIdByInjectableMap,
   globalInstantiationCallback,
 ) => {
+  // No global callback installed — the dominant case. Call straight through,
+  // keeping the path free of the adapter closure and the namespaced-id lookup
+  // the callback needs.
+  if (!globalInstantiationCallback) {
+    return instantiateDecorated(
+      injectableToBeInstantiated,
+      minimalDi,
+      instantiationParameters,
+      getApplicableDecorators,
+    );
+  }
+
+  return instantiateUnderGlobalInstantiationCallback(
+    globalInstantiationCallback,
+    // Memoized at registration, rather than walking the registration tree per
+    // instantiation. Keyed on what an imperative override stands in for, as
+    // the decorators are: the override is a stand-in that was never
+    // registered and so has no entry of its own, and should report the
+    // identity it stands in for.
+    namespacedIdByInjectableMap.get(
+      injectableToBeInstantiated.overriddenInjectable ||
+        injectableToBeInstantiated,
+    ),
+    // The decorators are resolved within the callback too: instantiating them
+    // is part of instantiating this injectable, so what goes wrong there is
+    // told with its id.
+    () =>
+      instantiateDecorated(
+        injectableToBeInstantiated,
+        minimalDi,
+        instantiationParameters,
+        getApplicableDecorators,
+      ),
+  );
+};
+
+const instantiateDecorated = (
+  injectableToBeInstantiated,
+  minimalDi,
+  instantiationParameters,
+  getApplicableDecorators,
+) => {
   // Decorators always look up against the original injectable so that an
   // imperative override (di.override / di.earlyOverride) is wrapped by any
   // decorators registered against the original target — composing decorators
@@ -324,34 +366,13 @@ const instantiate = (
       ? injectableToBeInstantiated.instantiate
       : flow(...decorators)(injectableToBeInstantiated.instantiate);
 
-  const isV2 = injectableToBeInstantiated.aliasType === injectableSymbol2;
-
-  // No global callback installed — the dominant case. Call straight through,
-  // keeping the path free of the adapter closure, the rest-args array and the
-  // namespaced-id lookup the callback needs.
-  if (!globalInstantiationCallback) {
-    // New-style injectable2: curried (di) => (...params) => instance
-    if (isV2) {
-      return decorated(minimalDi)(...instantiationParameters);
-    }
-
-    // Old-style: (di, ...params) => instance
-    return decorated(minimalDi, ...instantiationParameters);
+  // New-style injectable2: curried (di) => (...params) => instance
+  if (injectableToBeInstantiated.aliasType === injectableSymbol2) {
+    return decorated(minimalDi)(...instantiationParameters);
   }
 
-  return instantiateUnderGlobalInstantiationCallback(
-    globalInstantiationCallback,
-    // Memoized at registration, rather than walking the registration tree per
-    // instantiation. Keyed on `target` for the same reason the decorators are:
-    // an imperative override is a stand-in that was never registered and so
-    // has no entry of its own, and should report the identity it stands in
-    // for.
-    namespacedIdByInjectableMap.get(target),
-    () =>
-      isV2
-        ? decorated(minimalDi)(...instantiationParameters)
-        : decorated(minimalDi, ...instantiationParameters),
-  );
+  // Old-style: (di, ...params) => instance
+  return decorated(minimalDi, ...instantiationParameters);
 };
 
 const ensureInstanceMap = (instancesByInjectableMap, key) => {

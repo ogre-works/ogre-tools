@@ -889,12 +889,50 @@ describe('global-instantiation-callback', () => {
         expect(value).toBe(11);
       });
 
-      it('calls the callback for the decorator too, before the decorated injectable', () => {
+      it('calls the callback for the decorator too, within the one of the decorated injectable', () => {
         expect(callbackSpy.mock.calls.map(call => call[0])).toEqual([
-          'some-decorator',
           'some-id',
+          'some-decorator',
         ]);
       });
+    });
+  });
+
+  describe('given a callback wrapping thrown errors with context, and an instantiation decorator that throws when instantiated', () => {
+    let someInjectable;
+
+    beforeEach(() => {
+      di.addGlobalInstantiationCallback((id, proceed) => {
+        try {
+          proceed();
+        } catch (error) {
+          throw new Error(
+            `Error while instantiating "${id}": ${error.message}`,
+          );
+        }
+      });
+
+      someInjectable = getInjectable({
+        id: 'some-id',
+        instantiate: () => 10,
+      });
+
+      const someDecorator = getInjectable2({
+        id: 'some-decorator',
+        injectionToken: instantiationDecoratorToken.for(someInjectable),
+
+        instantiate: () => () => {
+          throw new Error('some-error');
+        },
+      });
+
+      di.register(someDecorator, someInjectable);
+    });
+
+    it('when injecting the decorated injectable, throws with its context too', () => {
+      expect(() => di.inject(someInjectable)).toThrow(
+        'Error while instantiating "some-id": Error while instantiating "some-decorator": some-error',
+      );
     });
   });
 });
