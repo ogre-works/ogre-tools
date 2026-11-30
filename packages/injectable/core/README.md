@@ -948,6 +948,27 @@ Each of these is contributed as an injectable implementing a token made with `.f
 | `instancePurgeCallbackToken` | Is called with each remembered instance of the target as it is purged, deregistered, or evicted by `maxCacheSize`. |
 | `registrationCallbackToken`, `deregistrationCallbackToken` | Are called for each registration and deregistration. These two target nothing: there is no `.for()`. |
 
+#### Global instantiation callbacks
+
+`di.addGlobalInstantiationCallback(callback)` wraps every instantiation in the container, for what has no single target: adding the id to a thrown error, timing, logging. It is the deliberate exception to the hooks above, a plain function on the container instead of a token, because injecting a callback is itself an instantiation, which a callback for all of them would wrap.
+
+```ts
+const dispose = di.addGlobalInstantiationCallback((id, proceed) => {
+  try {
+    proceed();
+  } catch (error) {
+    throw new Error(`Tried to instantiate "${id}"`, { cause: error });
+  }
+});
+```
+
+- A callback is told the namespaced id of what is instantiated, and has it instantiated by calling `proceed()`, exactly once and before it returns. It never sees the `di`, the parameters or the instance, which may be a secret: `proceed()` returns nothing, and what the callback returns is ignored.
+- Not proceeding, proceeding twice, proceeding after returning (as an async callback would), or swallowing the error of the instantiation makes the inject throw.
+- It is called for each instantiation, not for a remembered instance. The decorators of what is instantiated are instantiated within it.
+- Callbacks compose, the first added outermost. Adding the same function again wraps again, and each disposer removes exactly its own add. Callbacks stay through purges.
+- Only the container has it, not the `di` an injectable is instantiated with.
+- A callback must not inject from the container it wraps: what that instantiates is wrapped too, so the callback is called again, and for anything not yet instantiated without end.
+
 #### Annotating tokens in TypeScript
 
 A token is annotated with the same bag of slots it is created with:

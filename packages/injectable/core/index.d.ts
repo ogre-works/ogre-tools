@@ -128,6 +128,9 @@ export interface DiContainer extends DiContainerForInjection {
 // makes the injection throw, and so does the `proceed` called late.
 // It never sees the di, the params or the instance, which may be a secret:
 // `proceed` returns nothing, and neither does the callback.
+// A callback must not inject from the container it wraps: what that
+// instantiates is wrapped too, so the callback is called again, and for
+// anything not yet instantiated without end.
 export type GlobalInstantiationCallback = (id: string, proceed: () => void) => void;
 
 // ---- Mixins of the di ----
