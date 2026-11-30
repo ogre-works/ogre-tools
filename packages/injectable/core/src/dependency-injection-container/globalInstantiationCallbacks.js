@@ -29,7 +29,7 @@ const composeInstantiationCallbacks = callbacks => {
   );
 };
 
-export const globalInstantiationCallbacksFor = () => {
+export const globalInstantiationCallbacksFor = ({ containerId }) => {
   // Global instantiation callbacks, outermost first, and the single composed
   // function they fold into. `undefined` when none are installed, which is
   // what lets the instantiation path skip this machinery entirely.
@@ -51,6 +51,14 @@ export const globalInstantiationCallbacksFor = () => {
     getGlobalInstantiationCallback: () => composed,
 
     addGlobalInstantiationCallback: callback => {
+      // Refused here, where it was given: added as it is, it would do nothing
+      // alone and break some later instantiation beside another callback.
+      if (typeof callback !== 'function') {
+        throw new Error(
+          `Tried to add a global instantiation callback in container "${containerId}", but what was given is not a function.`,
+        );
+      }
+
       const entry = { callback };
 
       setEntries([...entries, entry]);

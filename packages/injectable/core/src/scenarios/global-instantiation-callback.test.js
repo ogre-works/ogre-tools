@@ -317,6 +317,12 @@ describe('global-instantiation-callback', () => {
     });
   });
 
+  it('when adding a global instantiation callback that is not a function, throws', () => {
+    expect(() => di.addGlobalInstantiationCallback('some-string')).toThrow(
+      'Tried to add a global instantiation callback in container "test-container", but what was given is not a function.',
+    );
+  });
+
   describe('given no global instantiation callback has been added', () => {
     it('when injecting an injectable1, instantiates normally', () => {
       const someInjectable = getInjectable({

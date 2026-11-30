@@ -60,7 +60,7 @@ export default containerId => {
   const childrenByParentMap = new Map();
 
   const { getGlobalInstantiationCallback, addGlobalInstantiationCallback } =
-    globalInstantiationCallbacksFor();
+    globalInstantiationCallbacksFor({ containerId });
 
   const getNamespacedId = getNamespacedIdFor(injectableAndRegistrationContext);
   const getScopedId = getScopedIdFor(injectableAndRegistrationContext);
