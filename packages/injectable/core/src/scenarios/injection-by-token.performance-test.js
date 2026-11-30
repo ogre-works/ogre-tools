@@ -33,7 +33,9 @@ const measure = (name, setup, run, limit) => {
   const median = times[Math.floor(times.length / 2)];
 
   console.log(
-    `[BENCH] ${name}: median ${median.toFixed(2)}ms, min ${times[0].toFixed(2)}ms`,
+    `[BENCH] ${name}: median ${median.toFixed(2)}ms, min ${times[0].toFixed(
+      2,
+    )}ms`,
   );
 
   expect(median).toBeLessThan(limit);
@@ -148,7 +150,8 @@ describe('injection-by-token.performance', () => {
       () => {
         const registered = getRegistered();
 
-        for (let i = 0; i < N; i++) registered.di.inject(registered.pairs[i].token);
+        for (let i = 0; i < N; i++)
+          registered.di.inject(registered.pairs[i].token);
 
         return registered;
       },

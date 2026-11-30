@@ -45,7 +45,9 @@ const measure = (name, setup, run, limit) => {
   const median = times[Math.floor(times.length / 2)];
 
   console.log(
-    `[BENCH] ${name}: median ${median.toFixed(2)}ms, min ${times[0].toFixed(2)}ms`,
+    `[BENCH] ${name}: median ${median.toFixed(2)}ms, min ${times[0].toFixed(
+      2,
+    )}ms`,
   );
 
   expect(median).toBeLessThan(limit);

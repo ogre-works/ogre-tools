@@ -28,7 +28,9 @@ const measure = (name, setup, run, limit) => {
   const median = times[Math.floor(times.length / 2)];
 
   console.log(
-    `[BENCH] ${name}: median ${median.toFixed(2)}ms, min ${times[0].toFixed(2)}ms`,
+    `[BENCH] ${name}: median ${median.toFixed(2)}ms, min ${times[0].toFixed(
+      2,
+    )}ms`,
   );
 
   expect(median).toBeLessThan(limit);
@@ -105,7 +107,8 @@ describe('remembered-instances.performance', () => {
           return { di, someInjectable };
         },
         ({ di, someInjectable }) => {
-          for (let i = 0; i < N; i++) di.inject(someInjectable, 'some-parameter');
+          for (let i = 0; i < N; i++)
+            di.inject(someInjectable, 'some-parameter');
         },
         10000,
       );
@@ -131,7 +134,8 @@ describe('remembered-instances.performance', () => {
           return { di, someInjectable };
         },
         ({ di, someInjectable }) => {
-          for (let i = 0; i < N; i++) di.inject(someInjectable, 'some-parameter');
+          for (let i = 0; i < N; i++)
+            di.inject(someInjectable, 'some-parameter');
         },
         10000,
       );

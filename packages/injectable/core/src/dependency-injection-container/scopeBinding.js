@@ -61,7 +61,8 @@ export const scopeBindingFor = ({
 
   // What a contribution or a decorator is there for: everything within the
   // scope it was registered in.
-  const isThereFor = (node, registered) => isWithin(node, getScopeOf(registered));
+  const isThereFor = (node, registered) =>
+    isWithin(node, getScopeOf(registered));
 
   const getContributionsByScope = registered => {
     let contributions = contributionsByScopeOfSet.get(registered);

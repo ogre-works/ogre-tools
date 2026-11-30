@@ -104,9 +104,9 @@ describe('the di of an injectable component', () => {
 
       di.register(SomeComponent);
 
-      expect(
-        getRenderedText(di, <SomeComponent someProp="some-prop" />),
-      ).toBe('some-instance, some-prop');
+      expect(getRenderedText(di, <SomeComponent someProp="some-prop" />)).toBe(
+        'some-instance, some-prop',
+      );
     });
 
     it('a di given by whoever renders the component does not reach it', () => {

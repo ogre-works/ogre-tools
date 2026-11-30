@@ -133,7 +133,9 @@ describe('reactive injects of tokens bound to scope', () => {
     });
 
     it('with meta, the consumer in the scope gets the contributions of the container and of its scope', () => {
-      const observed = observe(() => di.inject(consumerIn.scope).manyWithMeta());
+      const observed = observe(() =>
+        di.inject(consumerIn.scope).manyWithMeta(),
+      );
 
       expect(observed).toEqual([
         [
@@ -186,8 +188,7 @@ describe('reactive injects of tokens bound to scope', () => {
         consumptions: [someToken],
 
         instantiate: di => () =>
-          di.computedInjectMany(someToken) ===
-          di.computedInjectMany(someToken),
+          di.computedInjectMany(someToken) === di.computedInjectMany(someToken),
       });
 
       di.register(someInjectable);
@@ -686,7 +687,10 @@ describe('reactive injects as members of the di', () => {
     it('when read twice with the same primitive and object together, the contribution is asked once', () => {
       const someObject = { some: 'object' };
 
-      readObserved(['some-parameter', someObject], ['some-parameter', someObject]);
+      readObserved(
+        ['some-parameter', someObject],
+        ['some-parameter', someObject],
+      );
 
       expect(timesAsked).toBe(1);
     });
@@ -694,7 +698,10 @@ describe('reactive injects as members of the di', () => {
     it('when read with the same object but another primitive beside it, the contribution is asked for each', () => {
       const someObject = { some: 'object' };
 
-      readObserved([someObject, 'some-parameter'], [someObject, 'some-other-parameter']);
+      readObserved(
+        [someObject, 'some-parameter'],
+        [someObject, 'some-other-parameter'],
+      );
 
       expect(timesAsked).toBe(2);
     });
@@ -721,7 +728,9 @@ describe('reactive injects as members of the di', () => {
       const reference = readWithAnObject();
 
       // What a WeakRef refers to is kept until the job that made it is over.
-      await new Promise(resolve => require('node:timers').setImmediate(resolve));
+      await new Promise(resolve =>
+        require('node:timers').setImmediate(resolve),
+      );
 
       collect();
 

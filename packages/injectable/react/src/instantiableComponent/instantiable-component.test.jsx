@@ -97,7 +97,8 @@ describe('a component given plain or as an instantiable component', () => {
 
     it('a plain component is rendered with the props of the factory, and no di', () => {
       const SomeInjectableComponent = getSomeInjectableComponent(
-        ({ someProp, di }) => `${someProp}, ${di === undefined ? 'no' : 'a'} di`,
+        ({ someProp, di }) =>
+          `${someProp}, ${di === undefined ? 'no' : 'a'} di`,
       );
 
       expect(

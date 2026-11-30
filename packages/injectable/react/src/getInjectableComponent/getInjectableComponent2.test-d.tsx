@@ -509,7 +509,9 @@ expectError(<SomeComponentWithDiAndToken />);
 // inside one of its own.
 type SomeItemProps = { someId: string; someData: number };
 
-const getSomeInjectableComponentOfItem = <const Cons extends Consumption = never>(
+const getSomeInjectableComponentOfItem = <
+  const Cons extends Consumption = never,
+>(
   given: MaybeInstantiableComponent<SomeItemProps, Cons>,
 ) => {
   const { Component, consumptions } = getComponentAndConsumptions(given);

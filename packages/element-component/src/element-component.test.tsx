@@ -851,7 +851,11 @@ describe('getPropsFromPlugins', () => {
   });
 
   it('given props given as undefined and a plugin finding none of its own, when called, leaves those props out', () => {
-    const somePlugin = getPlugin<{ $somePluginProp?: string; title?: string; className?: string }>(() => ({
+    const somePlugin = getPlugin<{
+      $somePluginProp?: string;
+      title?: string;
+      className?: string;
+    }>(() => ({
       $somePluginProp: undefined,
     }));
 
@@ -866,7 +870,7 @@ describe('getPropsFromPlugins', () => {
   });
 
   it('given a prop given as undefined and a first plugin defaulting it under the props, when called, keeps it undefined', () => {
-    const somePlugin = getPlugin<{ title?: string }>((props) => ({
+    const somePlugin = getPlugin<{ title?: string }>(props => ({
       title: 'some-fallback-title',
       ...props,
     }));
@@ -877,10 +881,18 @@ describe('getPropsFromPlugins', () => {
   });
 
   it('given a prop given as undefined and plugins that change nothing, when called, leaves it out', () => {
-    const somePlugin = getPlugin<{ $somePluginProp?: string; title?: string; className?: string }>(() => ({
+    const somePlugin = getPlugin<{
+      $somePluginProp?: string;
+      title?: string;
+      className?: string;
+    }>(() => ({
       $somePluginProp: undefined,
     }));
-    const someOtherPlugin = getPlugin<{ $someOtherPluginProp?: string; title?: string; className?: string }>(() => ({
+    const someOtherPlugin = getPlugin<{
+      $someOtherPluginProp?: string;
+      title?: string;
+      className?: string;
+    }>(() => ({
       $someOtherPluginProp: undefined,
     }));
 
@@ -896,7 +908,11 @@ describe('getPropsFromPlugins', () => {
   });
 
   it('given a plugin finding none of its own, when called, keeps the other props in their order', () => {
-    const somePlugin = getPlugin<{ $somePluginProp?: string; title?: string; className?: string }>(() => ({
+    const somePlugin = getPlugin<{
+      $somePluginProp?: string;
+      title?: string;
+      className?: string;
+    }>(() => ({
       $somePluginProp: undefined,
     }));
 

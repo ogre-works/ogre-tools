@@ -897,7 +897,10 @@ describe('scope-bound-injection-tokens', () => {
         consumerIn.scope,
       );
 
-      const someOtherScope = getScope('some-other-scope', consumerIn.otherScope);
+      const someOtherScope = getScope(
+        'some-other-scope',
+        consumerIn.otherScope,
+      );
 
       di.register(
         getInjectable2({

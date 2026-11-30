@@ -828,7 +828,6 @@ export default containerId => {
     ...privateDi,
 
     registerMixin,
-
     // Wraps every instantiation in this container, for cross-cutting concerns
     // that have no single target to hang off — adding context to a thrown
     // error, timing, tracing. Returns a disposer; callbacks compose, first
