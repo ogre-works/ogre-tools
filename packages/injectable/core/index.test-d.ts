@@ -4237,6 +4237,8 @@ expectType<string[]>(someWideDi.scopedId);
 // Global instantiation callbacks: di.addGlobalInstantiationCallback
 // ======================================================================
 
+import { GlobalInstantiationCallback } from '.';
+
 // A callback is told the id and decides when to proceed, and adding one
 // returns a disposer.
 expectType<() => void>(
@@ -4255,10 +4257,44 @@ di.addGlobalInstantiationCallback((id, proceed) => {
   }
 });
 
+// A callback can be declared as one of its own.
+const someGlobalInstantiationCallback: GlobalInstantiationCallback = (
+  id,
+  proceed,
+) => {
+  expectType<string>(id);
+
+  proceed();
+};
+
+di.addGlobalInstantiationCallback(someGlobalInstantiationCallback);
+
+// A callback is told nothing more than the id and proceed: neither the di nor
+// the params.
+expectError(
+  di.addGlobalInstantiationCallback(
+    (id: string, proceed: () => void, params: unknown[]) => proceed(),
+  ),
+);
+
 // The callback is added on the container, not on the di handed to an instantiate.
 getInjectable({
   id: 'some-non-adder',
   instantiate: instantiateDi => {
+    expectError(
+      instantiateDi.addGlobalInstantiationCallback(
+        (id: string, proceed: () => void) => proceed(),
+      ),
+    );
+
+    return 'irrelevant';
+  },
+});
+
+// Nor on the di handed to the instantiate of an injectable2.
+getInjectable2({
+  id: 'some-non-adder-2',
+  instantiate: instantiateDi => () => {
     expectError(
       instantiateDi.addGlobalInstantiationCallback(
         (id: string, proceed: () => void) => proceed(),

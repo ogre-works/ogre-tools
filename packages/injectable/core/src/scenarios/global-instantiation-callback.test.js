@@ -3,6 +3,7 @@ import getInjectable from '../getInjectable/getInjectable';
 import getInjectable2 from '../getInjectable2/getInjectable2';
 import lifecycleEnum from '../dependency-injection-container/lifecycleEnum';
 import { instantiationDecoratorToken } from '../dependency-injection-container/tokens';
+import { getInjectionToken2 } from '../getInjectionToken2/getInjectionToken2';
 
 describe('global-instantiation-callback', () => {
   let di;
@@ -291,6 +292,156 @@ describe('global-instantiation-callback', () => {
           );
         });
       });
+    });
+
+    describe('given an injectable2 of the default lifecycle taking a param has been injected with some param', () => {
+      let someInjectable;
+
+      beforeEach(() => {
+        someInjectable = getInjectable2({
+          id: 'some-id',
+          instantiate: () => param => `instance-for-${param}`,
+        });
+
+        di.register(someInjectable);
+        di.inject(someInjectable, 'some-param');
+        callbackSpy.mockClear();
+      });
+
+      it('when injecting with the same param again, does not call the callback', () => {
+        di.inject(someInjectable, 'some-param');
+
+        expect(callbackSpy).not.toHaveBeenCalled();
+      });
+
+      it('when injecting with some other param, calls the callback once', () => {
+        di.inject(someInjectable, 'some-other-param');
+
+        expect(callbackSpy).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('given an injectable2 of the default lifecycle has been injected without params', () => {
+      let someInjectable;
+
+      beforeEach(() => {
+        someInjectable = getInjectable2({
+          id: 'some-id',
+          instantiate: () => param => `instance-for-${param}`,
+        });
+
+        di.register(someInjectable);
+        di.inject(someInjectable);
+        callbackSpy.mockClear();
+      });
+
+      it('when injecting it with a param, calls the callback once', () => {
+        di.inject(someInjectable, 'some-param');
+
+        expect(callbackSpy).toHaveBeenCalledTimes(1);
+      });
+
+      it('when injecting it with a param and then again without params, calls the callback only for the param', () => {
+        di.inject(someInjectable, 'some-param');
+        callbackSpy.mockClear();
+
+        di.inject(someInjectable);
+
+        expect(callbackSpy).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when injecting an injectable whose instance is undefined', () => {
+      let someInjectable;
+      let injecting;
+
+      beforeEach(() => {
+        someInjectable = getInjectable({
+          id: 'some-id',
+          instantiate: () => undefined,
+        });
+
+        di.register(someInjectable);
+
+        injecting = attempt(() => di.inject(someInjectable));
+      });
+
+      it('does not throw, as it was instantiated', () => {
+        expect(injecting.error).toBeUndefined();
+      });
+
+      it('when injecting it again, calls the callback again, as an instance that is undefined is not remembered', () => {
+        callbackSpy.mockClear();
+
+        di.inject(someInjectable);
+
+        expect(callbackSpy).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('given an injectable whose instance is false has been injected, when injecting it again, does not call the callback, as the instance is remembered', () => {
+      const someInjectable = getInjectable({
+        id: 'some-id',
+        instantiate: () => false,
+      });
+
+      di.register(someInjectable);
+      di.inject(someInjectable);
+      callbackSpy.mockClear();
+
+      di.inject(someInjectable);
+
+      expect(callbackSpy).not.toHaveBeenCalled();
+    });
+
+    it('given a token bound to scope, and a scope contributing to it and consuming it, when the consumer injects the token, calls the callback with the namespaced id of the contribution', () => {
+      const someToken = getInjectionToken2({
+        id: 'some-token',
+        cardinality: 'one',
+        boundToScope: true,
+      })();
+
+      const someContribution = getInjectable2({
+        id: 'some-contribution',
+        injectionToken: someToken,
+        instantiate: () => () => 'some-instance',
+      });
+
+      const someConsumer = getInjectable2({
+        id: 'some-consumer',
+        consumptions: [someToken],
+        instantiate: di => () => di.inject(someToken)(),
+      });
+
+      const someScope = getInjectable2({
+        id: 'some-scope',
+        instantiate: di => () => di.register(someContribution, someConsumer),
+      });
+
+      di.register(someScope);
+      di.inject(someScope);
+      callbackSpy.mockClear();
+
+      di.inject(someConsumer);
+
+      expect(callbackSpy).toHaveBeenCalledWith(
+        'some-scope:some-contribution',
+        expect.any(Function),
+      );
+    });
+
+    it('when injecting from another container, does not call the callback, as it was added to this one', () => {
+      const someOtherDi = createContainer('some-other-container');
+
+      const someInjectable = getInjectable({
+        id: 'some-id',
+        instantiate: () => 10,
+      });
+
+      someOtherDi.register(someInjectable);
+      someOtherDi.inject(someInjectable);
+
+      expect(callbackSpy).not.toHaveBeenCalled();
     });
 
     describe('given a transient injectable has been injected', () => {
@@ -588,17 +739,74 @@ describe('global-instantiation-callback', () => {
       });
     });
 
-    it('when injecting, throws that it proceeded more than once', () => {
-      const someInjectable = getInjectable({
-        id: 'some-id',
-        instantiate: () => 10,
+    describe('when injecting', () => {
+      let instantiateMock;
+      let injecting;
+
+      beforeEach(() => {
+        instantiateMock = jest.fn(() => 10);
+
+        const someInjectable = getInjectable({
+          id: 'some-id',
+          instantiate: instantiateMock,
+        });
+
+        di.register(someInjectable);
+
+        injecting = attempt(() => di.inject(someInjectable));
       });
 
-      di.register(someInjectable);
+      it('throws that it proceeded more than once', () => {
+        expect(injecting.error.message).toBe(
+          'Tried to proceed with the instantiation of "some-id" more than once.',
+        );
+      });
 
-      expect(() => di.inject(someInjectable)).toThrow(
-        'Tried to proceed with the instantiation of "some-id" more than once.',
-      );
+      it('instantiates only once', () => {
+        expect(instantiateMock).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
+  describe('given a callback that proceeds again when the instantiation throws', () => {
+    beforeEach(() => {
+      di.addGlobalInstantiationCallback((id, proceed) => {
+        try {
+          proceed();
+        } catch (error) {
+          proceed();
+        }
+      });
+    });
+
+    describe('when injecting an injectable that throws', () => {
+      let instantiateMock;
+      let injecting;
+
+      beforeEach(() => {
+        instantiateMock = jest.fn(() => {
+          throw new Error('some-error');
+        });
+
+        const someInjectable = getInjectable({
+          id: 'some-id',
+          instantiate: instantiateMock,
+        });
+
+        di.register(someInjectable);
+
+        injecting = attempt(() => di.inject(someInjectable));
+      });
+
+      it('throws that it proceeded more than once', () => {
+        expect(injecting.error.message).toBe(
+          'Tried to proceed with the instantiation of "some-id" more than once.',
+        );
+      });
+
+      it('instantiates only once', () => {
+        expect(instantiateMock).toHaveBeenCalledTimes(1);
+      });
     });
   });
 
@@ -725,9 +933,9 @@ describe('global-instantiation-callback', () => {
     });
   });
 
-  describe('given a callback that keeps proceed for later', () => {
+  describe('given a callback that keeps proceed for later, and an injection for it', () => {
     let keptProceed;
-    let someInjectable;
+    let instantiateMock;
 
     beforeEach(() => {
       di.addGlobalInstantiationCallback((id, proceed) => {
@@ -736,19 +944,35 @@ describe('global-instantiation-callback', () => {
         proceed();
       });
 
-      someInjectable = getInjectable({
+      instantiateMock = jest.fn(() => 10);
+
+      const someInjectable = getInjectable({
         id: 'some-id',
-        instantiate: () => 10,
+        instantiate: instantiateMock,
       });
 
       di.register(someInjectable);
       di.inject(someInjectable);
     });
 
-    it('when proceeding again after the injection, throws', () => {
-      expect(() => keptProceed()).toThrow(
-        'Tried to proceed with the instantiation of "some-id" more than once.',
-      );
+    describe('when proceeding again after the injection', () => {
+      let proceeding;
+
+      beforeEach(() => {
+        instantiateMock.mockClear();
+
+        proceeding = attempt(keptProceed);
+      });
+
+      it('throws that it proceeded more than once', () => {
+        expect(proceeding.error.message).toBe(
+          'Tried to proceed with the instantiation of "some-id" more than once.',
+        );
+      });
+
+      it('does not instantiate again', () => {
+        expect(instantiateMock).not.toHaveBeenCalled();
+      });
     });
   });
 
