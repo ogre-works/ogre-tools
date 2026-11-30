@@ -1,4 +1,9 @@
-import { privateInjectFor } from './privateInjectFor';
+import {
+  privateInjectFor,
+  makeNameAMemberOfMinimalDi2,
+  namesOfMinimalDi2,
+} from './privateInjectFor';
+import { diMixinSymbol } from '../getDiMixin/getDiMixin';
 import { withInjectionDecoratorsFor } from './withInjectionDecoratorsFor';
 import { privateInjectManyFor as nonDecoratedPrivateInjectManyFor } from './privateInjectManyFor';
 import { registerFor, registerSingleFor } from './register';
@@ -14,7 +19,10 @@ import { checkForAbstractTokenFor } from './checkForAbstractTokenFor';
 import { checkForNonMaybeCardinalityFor } from './checkForNonMaybeCardinalityFor';
 import { checkForUndeclaredConsumptionFor } from './checkForUndeclaredConsumptionFor';
 import { validateFor } from './validate';
-import { getRelatedInjectablesFor } from './getRelatedInjectablesFor';
+import {
+  getInjectablesToInjectFor,
+  getRelatedInjectablesFor,
+} from './getRelatedInjectablesFor';
 import { earlyOverrideFor, earlyOverride2For } from './early-override';
 import {
   injectionDecoratorToken,
@@ -25,7 +33,9 @@ import { withPreInjectCallbacksFor } from './withPreInjectCallbacksFor';
 import { isRelatedToToken } from './getRelatedTokens';
 import { firePurgeCallbacksFor } from './firePurgeCallbacksFor';
 import { getApplicableDecoratorsFor } from './getApplicableDecoratorsFor';
+import { injectionTokenResolutionFor } from './injectionTokenResolutionFor';
 import { isCompositeStorage } from './privateInjectFor';
+import { scopeBindingFor } from './scopeBinding';
 
 // Folds the installed global instantiation callbacks into one function with
 // the same shape, each wrapping the next and the last wrapping the real
@@ -86,10 +96,34 @@ export default containerId => {
   const getNamespacedId = getNamespacedIdFor(injectableAndRegistrationContext);
   const getScopedId = getScopedIdFor(injectableAndRegistrationContext);
 
+  const {
+    resolveInjectionTokenOf,
+    getInjectionTokenOf,
+    forgetInjectionTokenOf,
+  } = injectionTokenResolutionFor({ injectableAndRegistrationContext });
+
   const getRelatedInjectables = getRelatedInjectablesFor({
     injectablesByInjectionToken,
     injectableSet,
   });
+
+  const scopeBinding = scopeBindingFor({
+    injectableAndRegistrationContext,
+    injectablesByInjectionToken,
+    getInjectionTokenOf,
+  });
+
+  const { getVisibleInjectables } = scopeBinding;
+
+  const getInjectablesToInject = getInjectablesToInjectFor({
+    injectablesByInjectionToken,
+    injectableSet,
+    getVisibleInjectables,
+  });
+
+  // The party that asked for the elements of a token bound to scope, while
+  // they are injected: see privateInjectManyFor.
+  const injectingPartyOfElements = { current: undefined };
 
   const containerRootContextItem = {
     injectable: { id: containerId, aliasType: 'container' },
@@ -101,7 +135,8 @@ export default containerId => {
 
   const nonDecoratedPrivateInjectManyForUnknownMeta =
     nonDecoratedPrivateInjectManyFor({
-      getRelatedInjectables,
+      getInjectablesToInject,
+      injectingPartyOfElements,
       // Elements go through the element slot, not `privateDi.inject`: entry
       // wrappers (once-per-operation hooks) must not re-fire per element,
       // while injection decorators still apply per element.
@@ -121,8 +156,37 @@ export default containerId => {
 
   const getApplicableDecorators = getApplicableDecoratorsFor({
     injectMany: nonDecoratedPrivateInjectMany,
+    getInject: () => nonDecoratedPrivateInject,
     injectablesByInjectionToken,
+    getInjectionTokenOf,
+    scopeBinding,
   });
+
+  // The callbacks of registration or deregistration that the injectable is
+  // within the scope of: for a contribution to a token bound to scope, which
+  // is told of to no other.
+  const getCallbacksThereFor = (callbackToken, injectable) => {
+    const registered = injectablesByInjectionToken.get(callbackToken);
+    const callbacks = [];
+
+    if (!registered) {
+      return callbacks;
+    }
+
+    for (const callback of registered) {
+      if (scopeBinding.isThereFor(injectable, callback)) {
+        callbacks.push(
+          nonDecoratedPrivateInject({
+            alias: callback,
+            instantiationParameters: [],
+            injectingInjectable: callbackToken,
+          }),
+        );
+      }
+    }
+
+    return callbacks;
+  };
 
   const getGlobalInstantiationCallback = () =>
     composedGlobalInstantiationCallback;
@@ -197,8 +261,25 @@ export default containerId => {
     return toBeCalled(args);
   };
 
+  // What every `di` of an injectable2 of this container is given to keep,
+  // for the getters it shares with the `di`s of every container: the scope
+  // walk, and the members of the mixins this container has registered, by
+  // name. Registering a mixin adds to the latter, which gives its members to
+  // each such `di`, those already made included, and making a `di` costs the
+  // same however many there are.
+  const membersOfMixins = new Map();
+  const idOfMixinByNameOfMember = new Map();
+  const registeredMixins = new Set();
+  const ofContainer = {
+    getScopedId,
+    membersOfMixins,
+    // The `di` given to a lifecycle for telling the key of an instance, kept
+    // for each injectable and each party injecting it.
+    disForKeysByInjectable: new WeakMap(),
+  };
+
   const nonDecoratedPrivateInjectUnknownMeta = privateInjectFor({
-    getRelatedInjectables,
+    getInjectablesToInject,
     injectableSet,
     alreadyInjected,
     overridingInjectables,
@@ -213,6 +294,7 @@ export default containerId => {
     getNamespacedId,
     getScopedId,
     getApplicableDecorators,
+    ofContainer,
     getGlobalInstantiationCallback,
   });
 
@@ -228,6 +310,8 @@ export default containerId => {
   const withInjectionDecorators = withInjectionDecoratorsFor({
     decoratorCache,
     getApplicableDecorators,
+    targetIsBoundToScope: scopeBinding.targetIsBoundToScope,
+    injectingPartyOfElements,
   });
 
   // Injection decorators apply only on the per-injectable inject path.
@@ -245,6 +329,7 @@ export default containerId => {
   const withPreInjectCallbacks = withPreInjectCallbacksFor({
     decoratorCache,
     getApplicableDecorators,
+    targetIsBoundToScope: scopeBinding.targetIsBoundToScope,
   });
 
   const withPreInjectCallbacksForInject = withPreInjectCallbacks('inject');
@@ -345,6 +430,7 @@ export default containerId => {
   });
 
   const rawRegisterSingle = registerSingleFor({
+    canBeSeenTogether: scopeBinding.canBeSeenTogether,
     injectableSet,
     namespacedIdByInjectableMap,
     instancesByInjectableMap,
@@ -353,19 +439,23 @@ export default containerId => {
     injectableAndRegistrationContext,
     childrenByParentMap,
     firePurgeCallbacks,
+    resolveInjectionTokenOf,
+    getInjectionTokenOf,
   });
 
   const registerSingle = (injectable, context) => {
     rawRegisterSingle(injectable, context);
 
+    const injectionToken = getInjectionTokenOf(injectable);
+
     let wiringChanged = false;
 
-    if (isRelatedToToken(injectable.injectionToken, injectionDecoratorToken)) {
+    if (isRelatedToToken(injectionToken, injectionDecoratorToken)) {
       decoratorCache.injection = null;
       wiringChanged = true;
     }
 
-    if (isRelatedToToken(injectable.injectionToken, preInjectCallbackToken)) {
+    if (isRelatedToToken(injectionToken, preInjectCallbackToken)) {
       decoratorCache.preInject = null;
       wiringChanged = true;
     }
@@ -413,12 +503,18 @@ export default containerId => {
     getDi: () => privateDi,
     decoratorCache,
     syncInjectWiring,
+    getInjectionTokenOf,
+    forgetInjectionTokenOf,
+    getCallbacksThereFor,
   });
 
   const privateRegister = registerFor({
     registerSingle,
     injectMany: nonDecoratedPrivateInjectMany,
     getApplicableDecorators,
+    resolveInjectionTokenOf,
+    getInjectionTokenOf,
+    getCallbacksThereFor,
   });
 
   const earlyOverride = earlyOverrideFor({
@@ -460,6 +556,7 @@ export default containerId => {
     injectablesByInjectionToken.clear();
     namespacedIdByInjectableMap.clear();
     childrenByParentMap.clear();
+    ofContainer.disForKeysByInjectable = new WeakMap();
     decoratorCache.injection = null;
     decoratorCache.preInject = null;
     syncInjectWiring();
@@ -556,8 +653,17 @@ export default containerId => {
     },
 
     purgeAllButOverrides,
-    hasRegistrations: alias => !!getRelatedInjectables(alias).length,
-    getNumberOfRegistrations: alias => getRelatedInjectables(alias).length,
+    // For a token bound to scope, what is there for the container: these are
+    // shared by everything injecting, and know no scope.
+    hasRegistrations: alias =>
+      alias.boundToScope === true
+        ? getVisibleInjectables(alias, rootInjectable).length > 0
+        : !!getRelatedInjectables(alias).length,
+
+    getNumberOfRegistrations: alias =>
+      alias.boundToScope === true
+        ? getVisibleInjectables(alias, rootInjectable).length
+        : getRelatedInjectables(alias).length,
 
     registeredInScopeOf: (scopeInjectable, alias) =>
       getRelatedInjectables(alias).some(
@@ -625,9 +731,103 @@ export default containerId => {
       injectingInjectable: rootInjectable,
     });
 
+  // What a member of a mixin is given when it is read from the container
+  // itself: the container, spelled as the `di` of an injectable2 is, with
+  // every way to inject returning a factory. Made when first needed.
+  let rootDiForMixins;
+
+  const getRootDiForMixins = () => {
+    if (rootDiForMixins === undefined) {
+      rootDiForMixins = {
+        register: publicDi.register,
+        deregister: publicDi.deregister,
+        sourceNamespace: undefined,
+        hasRegistrations: publicDi.hasRegistrations,
+        getNumberOfRegistrations: publicDi.getNumberOfRegistrations,
+        getNumberOfInstances: publicDi.getNumberOfInstances,
+        purge: publicDi.purge,
+        registeredInLocalScope: publicDi.registeredInLocalScope,
+        registeredInLocalScopeSubtree: publicDi.registeredInLocalScopeSubtree,
+        id: containerId,
+        scopeIds: [],
+        scopedId: [],
+        inject: publicDi.inject2,
+        injectMany: publicDi.injectMany2,
+        injectMaybe: publicDi.injectMaybe2,
+        injectWithMeta: publicDi.injectWithMeta2,
+        injectManyWithMeta: publicDi.injectManyWithMeta2,
+        injectMaybeWithMeta: publicDi.injectMaybeWithMeta2,
+      };
+    }
+
+    return rootDiForMixins;
+  };
+
+  const registerMixin = mixin => {
+    if (mixin?.aliasType !== diMixinSymbol) {
+      throw new Error(
+        `Tried to register a mixin in container "${containerId}", but what was given is not a mixin. Create one with "getDiMixin".`,
+      );
+    }
+
+    // Registering the same mixin again does nothing: mixins outlast a purge of
+    // the container, while whatever registers them with the rest of its setup,
+    // as a test that starts its application again does, comes by again.
+    if (registeredMixins.has(mixin)) {
+      return;
+    }
+
+    const namesOfMembers = Object.keys(mixin.members);
+
+    // Everything is checked before anything is added, so a mixin that is
+    // refused leaves nothing of itself behind.
+    for (const name of namesOfMembers) {
+      const idOfOtherMixin = idOfMixinByNameOfMember.get(name);
+
+      if (idOfOtherMixin === mixin.id) {
+        throw new Error(
+          `Tried to register mixin "${mixin.id}" in container "${containerId}", but another mixin of that ID is already registered.`,
+        );
+      }
+
+      if (idOfOtherMixin !== undefined) {
+        throw new Error(
+          `Tried to register mixin "${mixin.id}" in container "${containerId}", but its member "${name}" is already a member of mixin "${idOfOtherMixin}".`,
+        );
+      }
+
+      if (
+        namesOfMinimalDi2.has(name) ||
+        name in Object.prototype ||
+        name in publicDi
+      ) {
+        throw new Error(
+          `Tried to register mixin "${mixin.id}" in container "${containerId}", but its member "${name}" is already a member of the di.`,
+        );
+      }
+    }
+
+    registeredMixins.add(mixin);
+
+    for (const name of namesOfMembers) {
+      const member = mixin.members[name];
+
+      idOfMixinByNameOfMember.set(name, mixin.id);
+
+      membersOfMixins.set(name, member);
+
+      makeNameAMemberOfMinimalDi2(name);
+
+      Object.defineProperty(publicDi, name, {
+        get: () => member(getRootDiForMixins()),
+      });
+    }
+  };
+
   const publicDi = {
     ...privateDi,
 
+    registerMixin,
     // Wraps every instantiation in this container, for cross-cutting concerns
     // that have no single target to hang off — adding context to a thrown
     // error, timing, tracing. Returns a disposer; callbacks compose, first
@@ -709,6 +909,7 @@ export default containerId => {
       injectablesByInjectionToken,
       namespacedIdByInjectableMap,
       overridingInjectables,
+      getVisibleInjectables,
     }),
 
     registeredInLocalScopeSubtree: alias =>

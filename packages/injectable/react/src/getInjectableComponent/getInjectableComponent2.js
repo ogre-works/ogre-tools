@@ -10,6 +10,7 @@ export const getInjectableComponent2 = ({
   causesSideEffects,
   tags,
   injectionToken,
+  consumptions,
 }) => {
   const componentForInjectable = getComponentAsInjectableAndAbleToSuspend(
     Component,
@@ -18,6 +19,7 @@ export const getInjectableComponent2 = ({
     causesSideEffects,
     tags,
     injectionToken,
+    consumptions,
   );
 
   const ComponentForReact = forwardRef((props, ref) => {
@@ -42,21 +44,51 @@ const getComponentAsInjectableAndAbleToSuspend = (
   causesSideEffects,
   tags,
   injectionToken,
-) =>
-  getInjectable2({
+  consumptions,
+) => {
+  const getComponent = () =>
+    forwardRef((props, ref) =>
+      PlaceholderComponent ? (
+        <Suspense fallback={<PlaceholderComponent {...props} />}>
+          <Component {...props} ref={ref} />
+        </Suspense>
+      ) : (
+        <Component {...props} ref={ref} />
+      ),
+    );
+
+  // Decided once, here, so that a component declaring no consumptions renders
+  // exactly as it did before they were taken.
+  if (consumptions === undefined) {
+    return getInjectable2({
+      id,
+      injectionToken,
+      causesSideEffects,
+      tags,
+
+      instantiate: () => getComponent,
+    });
+  }
+
+  // A component that declares consumptions is given its own `di` as a prop:
+  // what it injects through it, it injects as itself, from where it is
+  // registered, wherever it is rendered.
+  return getInjectable2({
     id,
     injectionToken,
     causesSideEffects,
     tags,
+    consumptions,
 
-    instantiate: () => () =>
+    instantiate: di => () =>
       forwardRef((props, ref) =>
         PlaceholderComponent ? (
           <Suspense fallback={<PlaceholderComponent {...props} />}>
-            <Component {...props} ref={ref} />
+            <Component {...props} di={di} ref={ref} />
           </Suspense>
         ) : (
-          <Component {...props} ref={ref} />
+          <Component {...props} di={di} ref={ref} />
         ),
       ),
   });
+};

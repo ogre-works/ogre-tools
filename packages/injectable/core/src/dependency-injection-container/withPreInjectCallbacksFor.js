@@ -9,7 +9,7 @@ import { preInjectCallbackToken } from './tokens';
 // injectable whose instantiate made the call, or the container root for
 // injects made directly on `di`.
 export const withPreInjectCallbacksFor =
-  ({ decoratorCache, getApplicableDecorators }) =>
+  ({ decoratorCache, getApplicableDecorators, targetIsBoundToScope }) =>
   kind =>
   toBeCalled =>
   args => {
@@ -23,6 +23,25 @@ export const withPreInjectCallbacksFor =
     let callbacks = decoratorCache.preInjectByAlias.get(args.alias);
 
     if (callbacks === undefined) {
+      // What is bound to scope is called back about by who injects it, so
+      // nothing is remembered for the alias: every inject of it comes here.
+      if (targetIsBoundToScope(args.alias)) {
+        const applicableByScope = getApplicableDecorators(
+          {
+            decoratorToken: preInjectCallbackToken,
+            target: args.alias,
+            injectingInjectable: args.injectingInjectable,
+          },
+          args.injectingInjectable,
+        );
+
+        for (const callback of applicableByScope) {
+          callback(args.alias, kind, args.injectingInjectable);
+        }
+
+        return toBeCalled(args);
+      }
+
       const applicable = getApplicableDecorators({
         decoratorToken: preInjectCallbackToken,
         target: args.alias,

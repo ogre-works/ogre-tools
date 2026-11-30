@@ -1,8 +1,14 @@
 import React from 'react';
 
 import { expectAssignable, expectError, expectType } from 'tsd';
-import { getInjectableComponent2 } from '../../index';
 import {
+  getComponentAndConsumptions,
+  getInjectableComponent2,
+  MaybeInstantiableComponent,
+} from '../../index';
+import {
+  Consumption,
+  ConsumptionDi,
   createContainer,
   getInjectionToken2,
   getTypedSpecifier,
@@ -151,6 +157,33 @@ expectAssignable<Injectable2<() => React.ComponentType<{ someProp: string }>>>(
 const di = createContainer('irrelevant');
 expectType<React.ComponentType<{ someProp: string }>>(
   di.inject(SomeInjectableComponentUsingInjectionToken),
+);
+
+// given injection token, and plain functional component using props, the token decides the type
+const SomeInjectableComponentUsingInjectionTokenAndPlainComponent =
+  getInjectableComponent2({
+    id: 'irrelevant',
+    Component: SomeFunctionalComponentUsingProps,
+    injectionToken: someInjectionTokenUsingProps,
+  });
+
+expectType<React.ComponentType<{ someProp: string }>>(
+  di.inject(SomeInjectableComponentUsingInjectionTokenAndPlainComponent),
+);
+
+// given injection token, and inline functional component, props are typed by the token
+getInjectableComponent2({
+  id: 'irrelevant',
+  Component: ({ someProp }) => <div>{someProp.toUpperCase()}</div>,
+  injectionToken: someInjectionTokenUsingProps,
+});
+
+expectError(
+  getInjectableComponent2({
+    id: 'irrelevant',
+    Component: ({ someProp2 }) => <div>{someProp2}</div>,
+    injectionToken: someInjectionTokenUsingProps,
+  }),
 );
 
 // given injection token, and component with contradictory props, typing is not ok
@@ -375,3 +408,204 @@ expectError(
     someOtherProp="some-string"
   />,
 );
+
+// A component that declares consumptions is given its own `di` as a prop,
+// narrowed to what it declared.
+const someConsumedToken = getInjectionToken2<{
+  singleFactory: () => string;
+}>({
+  id: 'some-consumed-token',
+  cardinality: 'one',
+  boundToScope: true,
+})();
+
+const someTokenNotConsumed = getInjectionToken2<{
+  singleFactory: () => number;
+}>({
+  id: 'some-token-not-consumed',
+  cardinality: 'one',
+})();
+
+// Unannotated, the prop is typed from the consumptions.
+const SomeComponentWithDi = getInjectableComponent2({
+  id: 'some-component-with-di',
+  consumptions: [someConsumedToken],
+
+  Component: ({ di }) => {
+    expectType<string>(di.inject(someConsumedToken)());
+    expectError(di.inject(someTokenNotConsumed));
+
+    return <div />;
+  },
+});
+
+// Whoever renders the component does not give the `di`.
+expectAssignable<React.ReactElement>(<SomeComponentWithDi />);
+
+// With props of its own, the component annotates them, the `di` among them.
+const SomeComponentWithDiAndProps = getInjectableComponent2({
+  id: 'some-component-with-di-and-props',
+  consumptions: [someConsumedToken],
+
+  Component: ({
+    di,
+    someProp,
+  }: {
+    di: ConsumptionDi<typeof someConsumedToken>;
+    someProp: string;
+  }) => <div>{di.inject(someConsumedToken)() + someProp}</div>,
+});
+
+expectAssignable<React.ReactElement>(
+  <SomeComponentWithDiAndProps someProp="some-string" />,
+);
+
+expectError(<SomeComponentWithDiAndProps />);
+expectError(<SomeComponentWithDiAndProps someProp={42} />);
+
+// A component that declares consumptions need not take the `di`.
+const SomeComponentNotTakingDi = getInjectableComponent2({
+  id: 'some-component-not-taking-di',
+  consumptions: [someConsumedToken],
+  Component: ({ someProp }: { someProp: string }) => <div>{someProp}</div>,
+});
+
+expectAssignable<React.ReactElement>(
+  <SomeComponentNotTakingDi someProp="some-string" />,
+);
+
+expectError(<SomeComponentNotTakingDi />);
+
+// Given a token, the token decides the props, and the `di` comes on top.
+const someComponentToken = getInjectionToken2<{
+  singleFactory: () => React.ComponentType<{ someProp: string }>;
+}>({
+  id: 'some-component-token',
+  cardinality: 'zero-or-many',
+})();
+
+const SomeComponentWithDiAndToken = getInjectableComponent2({
+  id: 'some-component-with-di-and-token',
+  consumptions: [someConsumedToken],
+  injectionToken: someComponentToken,
+
+  Component: ({ di, someProp }) => {
+    expectType<string>(someProp);
+    expectType<string>(di.inject(someConsumedToken)());
+
+    return <div />;
+  },
+});
+
+expectAssignable<React.ReactElement>(
+  <SomeComponentWithDiAndToken someProp="some-string" />,
+);
+
+expectError(<SomeComponentWithDiAndToken />);
+
+// A bunch factory takes its component plain, or as an instantiable component:
+// an object of the consumptions and the component, which is then given its
+// `di`. The factory makes the injectable component, rendering the component
+// inside one of its own.
+type SomeItemProps = { someId: string; someData: number };
+
+const getSomeInjectableComponentOfItem = <
+  const Cons extends Consumption = never,
+>(
+  given: MaybeInstantiableComponent<SomeItemProps, Cons>,
+) => {
+  const { Component, consumptions } = getComponentAndConsumptions(given);
+
+  return getInjectableComponent2({
+    id: 'some-component-of-item',
+    consumptions,
+
+    Component: ({
+      someItem,
+      di,
+    }: {
+      someItem: string;
+      di?: ConsumptionDi<Cons>;
+    }) => <Component someId={someItem} someData={42} di={di} />,
+  });
+};
+
+// Plain.
+const SomeComponentOfPlainItem = getSomeInjectableComponentOfItem(
+  ({ someId }: SomeItemProps) => <div>{someId}</div>,
+);
+
+expectAssignable<React.ReactElement>(
+  <SomeComponentOfPlainItem someItem="some-item" />,
+);
+
+// Instantiable: the props and the `di` are typed without annotation.
+const SomeComponentOfInstantiableItem = getSomeInjectableComponentOfItem({
+  consumptions: [someConsumedToken],
+
+  Component: ({ di, someId, someData }) => {
+    expectType<string>(someId);
+    expectType<number>(someData);
+    expectType<string>(di.inject(someConsumedToken)());
+    expectError(di.inject(someTokenNotConsumed));
+
+    return <div />;
+  },
+});
+
+expectAssignable<React.ReactElement>(
+  <SomeComponentOfInstantiableItem someItem="some-item" />,
+);
+
+expectError(<SomeComponentOfInstantiableItem />);
+
+// Instantiable with no consumptions: the `di` is given, and injects no tokens.
+getSomeInjectableComponentOfItem({
+  Component: ({ di }) => {
+    expectType<string>(di.id);
+    expectError(di.inject(someConsumedToken));
+
+    return <div />;
+  },
+});
+
+// The members of mixins are there in the `di` prop, as in the `di` of any v2
+// injectable: the package that has a mixin declares them on `ConsumptionDi`.
+declare module '@ogre-tools/injectable' {
+  interface ConsumptionDi<
+    Cons extends import('@ogre-tools/injectable').Consumption = never,
+  > {
+    someInjectOfSomeMixin: <F extends (...args: any[]) => any>(
+      alias: import('@ogre-tools/injectable').Consumable<Cons> &
+        import('@ogre-tools/injectable').Alias2<F>,
+    ) => F;
+  }
+}
+
+getInjectableComponent2({
+  id: 'some-component-reading-a-member-of-a-mixin',
+  consumptions: [someConsumedToken],
+
+  Component: ({ di }) => {
+    expectType<() => string>(di.someInjectOfSomeMixin(someConsumedToken));
+
+    // A token that was not declared as a consumption is refused, as for an inject.
+    expectError(di.someInjectOfSomeMixin(someTokenNotConsumed));
+
+    return <div />;
+  },
+});
+
+// Annotated, the prop has the members too.
+getInjectableComponent2({
+  id: 'some-component-with-props-reading-a-member-of-a-mixin',
+  consumptions: [someConsumedToken],
+
+  Component: ({
+    di,
+    someProp,
+  }: {
+    di: ConsumptionDi<typeof someConsumedToken>;
+    someProp: string;
+  }) => <div>{di.someInjectOfSomeMixin(someConsumedToken)() + someProp}</div>,
+});

@@ -3,11 +3,13 @@ import { diContext } from '../withInjectables/withInjectables';
 import { use } from './_private/use';
 import { checkForUnsupportedAsyncTransient } from './_private/checkForUnsupportedAsyncTransient';
 import { checkForUnsupportedPromiseLikeTransient } from './_private/checkForUnsupportedPromiseLikeTransient';
+import { checkForTokenBoundToScope } from './_private/checkForTokenBoundToScope';
 
 const useNonDeferredValue = x => x;
 
 const _useInject = (injectable, instantiationParameters, config) => {
   checkForUnsupportedAsyncTransient(injectable);
+  checkForTokenBoundToScope(injectable);
 
   const di = useContext(diContext);
 

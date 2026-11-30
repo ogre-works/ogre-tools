@@ -8,10 +8,18 @@ import toFlatInjectables from './toFlatInjectables';
 import { LruCompositeMap } from '../composite-map/lru-composite-map';
 import { getRelatedTokens, isRelatedToToken } from './getRelatedTokens';
 import { invalidateRelatedInjectablesCache } from './getRelatedInjectablesFor';
+import { forgetScopesOfContributions } from './scopeBinding';
 import flow from './fastFlow';
 
 export const registerFor =
-  ({ registerSingle, injectMany, getApplicableDecorators }) =>
+  ({
+    registerSingle,
+    injectMany,
+    getApplicableDecorators,
+    resolveInjectionTokenOf,
+    getInjectionTokenOf,
+    getCallbacksThereFor,
+  }) =>
   ({ injectables, context, source }) => {
     const flatInjectables = toFlatInjectables(injectables);
 
@@ -31,13 +39,16 @@ export const registerFor =
     for (let i = 0; i < flatInjectables.length; i++) {
       const injectable = flatInjectables[i];
 
-      if (
-        isRelatedToToken(injectable.injectionToken, registrationDecoratorToken)
-      ) {
+      // Resolved before anything reads the token: the phases below sort by it.
+      resolveInjectionTokenOf(injectable, context);
+
+      const injectionToken = getInjectionTokenOf(injectable);
+
+      if (isRelatedToToken(injectionToken, registrationDecoratorToken)) {
         registerSingle(injectable, context);
         registeredRegistrationDecoratorInjectables.push(injectable);
       } else if (
-        isRelatedToToken(injectable.injectionToken, instantiationDecoratorToken)
+        isRelatedToToken(injectionToken, instantiationDecoratorToken)
       ) {
         phase0Injectables.push(injectable);
       } else {
@@ -55,17 +66,32 @@ export const registerFor =
         injectingInjectable: source,
       });
 
-      for (let j = 0; j < callbacks.length; j++) {
-        callbacks[j](injectable);
+      // The token as resolved for this registration: an `injectionToken` given
+      // as a function is opaque to a callback reading the injectable alone.
+      const injectionToken = getInjectionTokenOf(injectable);
+
+      // A contribution to a token bound to scope is told of only to the
+      // callbacks it is within the scope of.
+      const applicable =
+        injectionToken?.boundToScope === true
+          ? getCallbacksThereFor(registrationCallbackToken, injectable)
+          : callbacks;
+
+      for (let j = 0; j < applicable.length; j++) {
+        applicable[j](injectable, injectionToken);
       }
     };
 
     const registerThroughPipeline = injectable => {
-      const decorators = getApplicableDecorators({
-        decoratorToken: registrationDecoratorToken,
-        target: injectable,
-        injectingInjectable: source,
-      });
+      const decorators = getApplicableDecorators(
+        {
+          decoratorToken: registrationDecoratorToken,
+          target: injectable,
+          injectingInjectable: source,
+        },
+        // Not registered yet, so its scope is the party registering it.
+        source,
+      );
 
       if (decorators.length === 0) {
         registerSingle(injectable, context);
@@ -113,8 +139,15 @@ export const registerFor =
     }
 
     const fireBatchCallbacks = injectable => {
-      for (let j = 0; j < callbacks.length; j++) {
-        callbacks[j](injectable);
+      const injectionToken = getInjectionTokenOf(injectable);
+
+      const applicable =
+        injectionToken?.boundToScope === true
+          ? getCallbacksThereFor(registrationCallbackToken, injectable)
+          : callbacks;
+
+      for (let j = 0; j < applicable.length; j++) {
+        applicable[j](injectable, injectionToken);
       }
     };
 
@@ -123,6 +156,7 @@ export const registerFor =
   };
 
 export const registerSingleFor = ({
+  canBeSeenTogether,
   injectableSet,
   injectableIdSet,
   instancesByInjectableMap,
@@ -131,6 +165,8 @@ export const registerSingleFor = ({
   injectableAndRegistrationContext,
   childrenByParentMap,
   firePurgeCallbacks,
+  resolveInjectionTokenOf,
+  getInjectionTokenOf,
 }) => {
   const getNamespacedId = getNamespacedIdFor(injectableAndRegistrationContext);
 
@@ -140,6 +176,12 @@ export const registerSingleFor = ({
     if (!injectableId) {
       throw new Error('Tried to register injectable without ID.');
     }
+
+    // A registration decorator may hand in an injectable the batch never saw,
+    // so the token is resolved here too; one resolved already is left as is.
+    resolveInjectionTokenOf(injectable, injectionContext, true);
+
+    const injectionToken = getInjectionTokenOf(injectable);
 
     // Build reverse index: for each parent in the context, record this injectable as a child.
     for (let i = 0; i < injectionContext.length; i++) {
@@ -190,13 +232,13 @@ export const registerSingleFor = ({
     }
 
     const upperBoundedCardinality =
-      injectable.injectionToken?.cardinality === 'one' ||
-      injectable.injectionToken?.cardinality === 'zero-or-one'
-        ? injectable.injectionToken.cardinality
+      injectionToken?.cardinality === 'one' ||
+      injectionToken?.cardinality === 'zero-or-one'
+        ? injectionToken.cardinality
         : undefined;
 
     if (upperBoundedCardinality) {
-      const token = injectable.injectionToken;
+      const token = injectionToken;
       const registered = injectablesByInjectionToken.get(token);
 
       if (registered) {
@@ -204,7 +246,14 @@ export const registerSingleFor = ({
           // Exact registrations only: the index also holds `.for()`
           // descendants of the token, and specialization must not be
           // outlawed by the base token's bound.
-          if (member.injectionToken === token) {
+          //
+          // Contributions to a token bound to scope count together only
+          // where both can be there for the same party.
+          if (
+            getInjectionTokenOf(member) === token &&
+            (token.boundToScope !== true ||
+              canBeSeenTogether(injectable, member))
+          ) {
             throw new Error(
               `Tried to register injectable "${namespacedId}" with injection token "${
                 token.id
@@ -220,14 +269,14 @@ export const registerSingleFor = ({
     injectableIdSet.add(namespacedId);
     injectableSet.add(injectable);
     namespacedIdByInjectableMap.set(injectable, namespacedId);
-    if (injectable.injectionToken?.abstract) {
+    if (injectionToken?.abstract) {
       throw new Error(
-        `Tried to register injectable "${namespacedId}" with injection token "${injectable.injectionToken.id}", but it is abstract. Use ".for(specifier)" for a concrete token.`,
+        `Tried to register injectable "${namespacedId}" with injection token "${injectionToken.id}", but it is abstract. Use ".for(specifier)" for a concrete token.`,
       );
     }
 
     const maxCacheSize =
-      injectable.maxCacheSize ?? injectable.injectionToken?.maxCacheSize;
+      injectable.maxCacheSize ?? injectionToken?.maxCacheSize;
 
     // LRU is only meaningful for keyed lifecycles — singletons hold one
     // instance and would never overflow. For keyed lifecycles with a size
@@ -244,7 +293,7 @@ export const registerSingleFor = ({
       instancesByInjectableMap.set(injectable, instanceMap);
     }
 
-    const tokens = getRelatedTokens(injectable.injectionToken);
+    const tokens = getRelatedTokens(injectionToken);
 
     for (let t = 0; t < tokens.length; t++) {
       const token = tokens[t];
@@ -257,6 +306,10 @@ export const registerSingleFor = ({
 
       injectablesSet.add(injectable);
       invalidateRelatedInjectablesCache(injectablesSet);
+
+      if (token.boundToScope === true) {
+        forgetScopesOfContributions(injectablesSet);
+      }
     }
   };
 };

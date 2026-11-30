@@ -44,8 +44,10 @@ export const atomsByTokenInjectable = getInjectable({
 const getInvalidatorInstance = di => {
   const atomsByToken = di.inject(atomsByTokenInjectable);
 
-  return injectable => {
-    let token = injectable.injectionToken;
+  // The container hands over the token the injectable was registered under,
+  // which an `injectionToken` given as a function would otherwise hide.
+  return (injectable, injectionToken = injectable.injectionToken) => {
+    let token = injectionToken;
 
     while (token !== undefined) {
       const atom = atomsByToken.get(token);
@@ -74,6 +76,15 @@ const reactiveInstancesFor = ({ id, methodInDiToInjectMany }) =>
     id,
 
     instantiate: (di, { injectionToken, args }) => {
+      // The inject below is made from here, an injectable of the container,
+      // for whoever asked: a token bound to scope would be resolved for the
+      // container instead of for them.
+      if (injectionToken.boundToScope === true) {
+        throw new Error(
+          `Tried to inject "${injectionToken.id}" reactively, but it is bound to scope, and the helpers that are injected know no scope. Use the "computedInjectMany" or "computedInjectMaybe" of the di of the injecting party, or their with-meta variants.`,
+        );
+      }
+
       const atomsByToken = di.inject(atomsByTokenInjectable);
       let mobxAtomForToken = atomsByToken.get(injectionToken);
 

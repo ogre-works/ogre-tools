@@ -850,6 +850,83 @@ describe('getPropsFromPlugins', () => {
     expect(result.props).toEqual({ className: 'some-value' });
   });
 
+  it('given props given as undefined and a plugin finding none of its own, when called, leaves those props out', () => {
+    const somePlugin = getPlugin<{
+      $somePluginProp?: string;
+      title?: string;
+      className?: string;
+    }>(() => ({
+      $somePluginProp: undefined,
+    }));
+
+    const result = getPropsFromPlugins(
+      { title: undefined, className: 'some-class-name' },
+      somePlugin,
+    );
+
+    expect(Object.entries(result.props)).toEqual([
+      ['className', 'some-class-name'],
+    ]);
+  });
+
+  it('given a prop given as undefined and a first plugin defaulting it under the props, when called, keeps it undefined', () => {
+    const somePlugin = getPlugin<{ title?: string }>(props => ({
+      title: 'some-fallback-title',
+      ...props,
+    }));
+
+    const result = getPropsFromPlugins({ title: undefined }, somePlugin);
+
+    expect(result.props).toEqual({});
+  });
+
+  it('given a prop given as undefined and plugins that change nothing, when called, leaves it out', () => {
+    const somePlugin = getPlugin<{
+      $somePluginProp?: string;
+      title?: string;
+      className?: string;
+    }>(() => ({
+      $somePluginProp: undefined,
+    }));
+    const someOtherPlugin = getPlugin<{
+      $someOtherPluginProp?: string;
+      title?: string;
+      className?: string;
+    }>(() => ({
+      $someOtherPluginProp: undefined,
+    }));
+
+    const result = getPropsFromPlugins(
+      { title: undefined, className: 'some-class-name' },
+      somePlugin,
+      someOtherPlugin,
+    );
+
+    expect(Object.entries(result.props)).toEqual([
+      ['className', 'some-class-name'],
+    ]);
+  });
+
+  it('given a plugin finding none of its own, when called, keeps the other props in their order', () => {
+    const somePlugin = getPlugin<{
+      $somePluginProp?: string;
+      title?: string;
+      className?: string;
+    }>(() => ({
+      $somePluginProp: undefined,
+    }));
+
+    const result = getPropsFromPlugins(
+      { title: 'some-title', className: 'some-class-name' },
+      somePlugin,
+    );
+
+    expect(Object.entries(result.props)).toEqual([
+      ['title', 'some-title'],
+      ['className', 'some-class-name'],
+    ]);
+  });
+
   it('typing: no-plugins overload preserves TProps on result.props', () => {
     const result = getPropsFromPlugins({ title: 'x', $foo: 1 });
 

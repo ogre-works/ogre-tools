@@ -110,6 +110,13 @@ export interface DiContainer extends DiContainerForInjection {
 
   getNumberOfInstances: () => Record<string, number>;
 
+  // Gives every `di` of this container the members of the mixin: its own,
+  // and the `di` each injectable2 is instantiated with, those already made
+  // included. Only the container registers mixins. Registering the same mixin
+  // again does nothing. Throws for a member named as a member of the `di`,
+  // or of another mixin, already is.
+  registerMixin(mixin: DiMixin<any>): void;
+
   // Wraps every instantiation in this container. Returns a disposer;
   // callbacks compose, first added outermost.
   addGlobalInstantiationCallback: (cb: GlobalInstantiationCallback) => () => void;
@@ -128,6 +135,46 @@ export type GlobalInstantiationCallback = <InjectionInstance, InstantiationParam
   instantiate: (di: DiContainerForGlobalInstantiationCallback, ...params: InstantiationParams) => InjectionInstance,
   params: InstantiationParams
 ) => InjectionInstance;
+
+// ---- Mixins of the di ----
+//
+// More members for the `di` an injectable2 is instantiated with: typically
+// ways to inject that the core does not have, such as reactive ones.
+//
+// A member is a function of the `di` it is reached through, called when the
+// member is read, and what it returns is what reading the member gives. So a
+// member acts as the party whose `di` it is: what it injects is injected as
+// that party, and a token that party did not declare as a consumption is
+// refused, as for any inject of its own.
+//
+// A mixin does nothing until a container registers it with
+// `di.registerMixin(someMixin)`. Its members are typed by the package that
+// has the mixin, by declaring them on `ConsumptionDi` (and `DiContainer`, for
+// the container's own `di`):
+//
+//   declare module '@ogre-tools/injectable' {
+//     interface ConsumptionDi<Cons extends Consumption = never> {
+//       someInject: <F extends Factory>(alias: Consumable<Cons> & Alias2<F>) => F;
+//     }
+//   }
+//
+// The types are there wherever that package is part of the program, also for
+// a container that did not register the mixin: there the member is
+// `undefined`, and calling it throws.
+export type DiMixinMember = (di: DiContainerForInjection2) => unknown;
+
+export interface DiMixin<
+  Members extends Record<string, DiMixinMember> = Record<string, DiMixinMember>,
+> {
+  readonly id: string;
+  readonly members: Members;
+  readonly aliasType: 'di-mixin';
+}
+
+export function getDiMixin<Members extends Record<string, DiMixinMember>>(options: {
+  id: string;
+  members: Members;
+}): DiMixin<Members>;
 
 export type Instantiate<InjectionInstance, InstantiationParam = void> = (di: DiContainerForInjection, param: InstantiationParam) => InjectionInstance;
 
@@ -448,7 +495,13 @@ export const lifecycleEnum: {
   };
 };
 
-type RegistrationCallback = (injectable: Injectable<any, any, any>) => void;
+// Called with what was (de)registered and the token it was registered under:
+// the resolved one when `injectionToken` was given as a function, which the
+// injectable alone would not reveal.
+type RegistrationCallback = (
+  injectable: Injectable<any, any, any> | Injectable2<any>,
+  injectionToken: InjectionToken<any, any, any> | Token2<Factory, any, any> | undefined,
+) => void;
 
 // --- injectionDecoratorToken ---
 //
@@ -574,7 +627,24 @@ export const deregistrationDecoratorToken: Token2<
 >;
 
 export const registrationCallbackToken: RegistrationCallback;
-export const deregistrationCallbackToken: RegistrationCallback;
+
+// Called with what is being deregistered, while it still is registered: the
+// injectable, the token it was registered under, and its namespaced id. When
+// the injectable is a scope, its namespaced id is what an injectable
+// registered within it knows as its `sourceNamespace` when injecting, so
+// whatever was handed out to the scope's injectables can be told apart and let
+// go of. Fires for everything a deregistered scope takes along, too.
+export type DeregistrationCallback = (
+  injectable: Injectable<any, any, any> | Injectable2<any>,
+  injectionToken: InjectionToken<any, any, any> | Token2<Factory, any, any> | undefined,
+  namespacedId: string,
+) => void;
+
+export const deregistrationCallbackToken: InjectionToken2<{
+  singleFactory: () => DeregistrationCallback;
+  cardinality: 'zero-or-many';
+  specificTokenFactory: undefined;
+}>;
 
 // --- instancePurgeCallbackToken ---
 //
@@ -699,6 +769,20 @@ export function getTypedSpecifier
 
 // ---- Injectable2 / InjectionToken2 ----
 
+// The scope an injectable is being registered under, as handed to an
+// `injectionToken` given as a function: the ids of the scopes, outermost first
+// and the immediate owner last — what the injectable's own `di.scopeIds` will
+// read as. Resolved once per registration, so the same injectable registered
+// by two scopes ends up under two tokens.
+export interface RegistrationScope {
+  readonly scopeIds: string[];
+}
+
+// An `injectionToken` is a token, or a function of the registration's scope
+// producing one — for token families keyed by something only the registration
+// knows, `({ scopeIds }) => someToken.for(...)`.
+export type InjectionTokenOf<T> = T | ((scope: RegistrationScope) => T);
+
 export interface Injectable2<F extends Factory = Factory> {
   readonly aliasType: 'injectable2';
   readonly id: string;
@@ -708,7 +792,7 @@ export interface Injectable2<F extends Factory = Factory> {
   // `getInjectable2` keeps the relationship sound; precise per-injectable
   // token typing isn't observably useful here (runtime reads only token-level
   // fields like `.id`, `.abstract`, `.maxCacheSize`).
-  readonly injectionToken?: Token2<Factory, any, any>;
+  readonly injectionToken?: InjectionTokenOf<Token2<Factory, any, any>>;
   readonly consumptions?: ReadonlyArray<Consumption>;
   readonly transient?: boolean;
   readonly causesSideEffects?: boolean;
@@ -734,8 +818,10 @@ export type Consumption =
 
 // The `.for()` derivatives of a declared token are covered by declaring the
 // token itself — otherwise a specifier only known at runtime could not be
-// declared at all. One level suffices: the default `.for()` factory is
-// self-similar, so a child's own `for` yields the same shape again.
+// declared at all. Families nest (`token.for(kind).for(scopeIds)`), so the
+// descendants are walked a few levels down; the walk is bounded because the
+// default `.for()` factory is self-similar, and a child's own `for` yields
+// the same shape again, which an unbounded walk would never finish.
 type NotAny<T> = 0 extends 1 & T ? never : T;
 
 export type ConsumptionChildOf<C> = C extends {
@@ -746,9 +832,16 @@ export type ConsumptionChildOf<C> = C extends {
     : never
   : never;
 
-type Consumable<Cons extends Consumption> =
+type ConsumptionDescendantOf<C, Depth extends unknown[] = [0, 0, 0, 0]> =
+  Depth extends [unknown, ...infer Shallower]
+    ? ConsumptionChildOf<C> | ConsumptionDescendantOf<ConsumptionChildOf<C>, Shallower>
+    : never;
+
+// Exported for typing what injects through a `di` handed to it, as the
+// reactive injects of the MobX extension for tokens bound to scope do.
+export type Consumable<Cons extends Consumption> =
   | Cons
-  | ConsumptionChildOf<Cons>;
+  | ConsumptionDescendantOf<Cons>;
 
 // The injection surface of `instantiate`'s `di`: the same cardinality gating as
 // the container's, narrowed to what the injectable declared. Injectables pass
@@ -849,6 +942,12 @@ export interface ConsumptionDi<Cons extends Consumption = never>
   injectMaybeWithMeta: ConsumptionInjectMaybeWithMeta2<Cons>;
 }
 
+// `consumptions` is inferred as a readonly tuple, and `di` is narrowed to its
+// elements. Inferred as the union of its elements instead, TypeScript would
+// drop every token assignable to another one declared alongside it, as two
+// tokens typed with `any` are, taking the dropped one's `.for()` descendants
+// out of what `di` accepts.
+//
 // With injectionToken: F is the injectable's actual factory (kept narrow so
 // `di.inject2(injectable)` returns the narrow factory), TF is the token's
 // factory contract. The `F extends TF` constraint verifies the implementation
@@ -856,12 +955,12 @@ export interface ConsumptionDi<Cons extends Consumption = never>
 export function getInjectable2<
   F extends TF,
   TF extends Factory,
-  const Cons extends Consumption = never,
+  const Cons extends ReadonlyArray<Consumption> = [],
 >(options: {
   readonly id: string;
-  readonly consumptions?: ReadonlyArray<Cons>;
-  readonly instantiate: (di: ConsumptionDi<Cons>) => F;
-  readonly injectionToken: Token2<TF, any, undefined, any>;
+  readonly consumptions?: Cons;
+  readonly instantiate: (di: ConsumptionDi<Cons[number]>) => F;
+  readonly injectionToken: InjectionTokenOf<Token2<TF, any, undefined, any>>;
   readonly transient?: boolean;
   readonly causesSideEffects?: boolean;
   readonly tags?: string[];
@@ -872,11 +971,11 @@ export function getInjectable2<
 // useInject / useInject2 still get precise parameter and return types.
 export function getInjectable2<
   F extends Factory,
-  const Cons extends Consumption = never,
+  const Cons extends ReadonlyArray<Consumption> = [],
 >(options: {
   readonly id: string;
-  readonly consumptions?: ReadonlyArray<Cons>;
-  readonly instantiate: (di: ConsumptionDi<Cons>) => F;
+  readonly consumptions?: Cons;
+  readonly instantiate: (di: ConsumptionDi<Cons[number]>) => F;
   readonly transient?: boolean;
   readonly causesSideEffects?: boolean;
   readonly tags?: string[];
@@ -1003,6 +1102,9 @@ export interface InjectionToken2Base<
   // at creation; `.for()` children inherit the general token's tags. Optional
   // because the built-in machinery tokens are untagged.
   tags?: string[];
+  // Present, as true, only on a token bound to scope: see `boundToScope` of
+  // `GetInjectionToken2Options`.
+  readonly boundToScope?: boolean;
 }
 
 // ---- Named type-parameter slots (the annotation form) ----
@@ -1336,6 +1438,16 @@ export interface GetInjectionToken2Options<SpecificFactory> {
   target?: object;
   maxCacheSize?: number;
   tags?: string[];
+  // Binds the token, and every `.for()` child of it, to scope: a contribution
+  // is there only for what is registered in the scope that contributed it, or
+  // in a scope within that one, where a scope is an injectable that registered
+  // others and the container is the outermost. Cardinality is counted over
+  // what is there for the party injecting, so each scope beside another can
+  // contribute its own "one"; from outside them the token is as if nothing
+  // were registered for it. Decorators and callbacks targeting the token, or a
+  // contribution to it, follow scope the same way: one registered in a scope
+  // applies only within that scope, one registered in the container to all.
+  boundToScope?: boolean;
 }
 
 // Same fields again, minus the factory entirely — for the
@@ -1347,6 +1459,16 @@ export interface GetInjectionToken2OptionsWithoutFactory {
   target?: object;
   maxCacheSize?: number;
   tags?: string[];
+  // Binds the token, and every `.for()` child of it, to scope: a contribution
+  // is there only for what is registered in the scope that contributed it, or
+  // in a scope within that one, where a scope is an injectable that registered
+  // others and the container is the outermost. Cardinality is counted over
+  // what is there for the party injecting, so each scope beside another can
+  // contribute its own "one"; from outside them the token is as if nothing
+  // were registered for it. Decorators and callbacks targeting the token, or a
+  // contribution to it, follow scope the same way: one registered in a scope
+  // applies only within that scope, one registered in the container to all.
+  boundToScope?: boolean;
 }
 
 // ---- Slots-bag creator overloads ----
@@ -1510,8 +1632,16 @@ export function getInjectionToken2<Bag extends Token2CreatorExactSlots<Bag>>(
 ): InjectionToken2FactoryCallFromSlots<Bag, 'one-or-many'>;
 
 // The speciality-carrying bag overloads mirror the positional speciality
-// overloads, including the no-cardinality variant for leaves that inherit
-// their arity from the `.for()` of the general token that produced them.
+// overloads. A specific token declares its cardinality, as any token does:
+// the same as its general token's, or one of its own, as for a family of
+// many implementations with exactly one for each specifier.
+//
+// The last overload, with no cardinality, is deprecated. At runtime such a
+// token takes the cardinality of the general token whose `.for()` made it,
+// but its type cannot: `.for()` is the given factory with its own, possibly
+// generic, signature, and what a generic function returns cannot be rewritten
+// without losing its generics. So the type is of every cardinality at once,
+// and no way to inject through the `di` of an injectable2 takes it.
 export function getInjectionToken2<Bag extends Token2CreatorExactSlots<Bag>>(
   options: GetInjectionToken2OptionsWithoutFactory & {
     speciality: any;
@@ -1536,6 +1666,11 @@ export function getInjectionToken2<Bag extends Token2CreatorExactSlots<Bag>>(
     cardinality: Token2CreatorCardinality<Bag, 'one-or-many'>;
   },
 ): SpecificInjectionToken2FactoryCallFromSlots<Bag, 'one-or-many'>;
+/**
+ * @deprecated Declare the `cardinality` of the specific token. Without one,
+ * the token takes its general token's cardinality at runtime, but its type
+ * does not, and the `di` of an injectable2 refuses to inject it.
+ */
 export function getInjectionToken2<Bag extends Token2CreatorExactSlots<Bag>>(
   options: GetInjectionToken2OptionsWithoutFactory & {
     speciality: any;

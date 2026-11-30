@@ -12,10 +12,13 @@ import {
   computedInjectMaybeWithMetaInjectionToken,
 } from './src/computedInjectMaybe';
 
+import { computedInjectMixin } from './src/computedInjectMixin';
+
 import { registerMobX } from './src/registerMobx';
 
 export {
   registerMobX,
+  computedInjectMixin,
   computedInjectManyInjectionToken,
   computedInjectManyWithMetaInjectionToken,
   computedInjectMany2InjectionToken,

@@ -8,6 +8,7 @@ import toFlatInjectables from './toFlatInjectables';
 import isInjectionToken from '../getInjectionToken/isInjectionToken';
 import { getRelatedTokens, isRelatedToToken } from './getRelatedTokens';
 import { invalidateRelatedInjectablesCache } from './getRelatedInjectablesFor';
+import { forgetScopesOfContributions } from './scopeBinding';
 import flow from './fastFlow';
 
 export const deregisterFor =
@@ -26,6 +27,9 @@ export const deregisterFor =
     getDi,
     decoratorCache,
     syncInjectWiring,
+    getInjectionTokenOf,
+    forgetInjectionTokenOf,
+    getCallbacksThereFor,
   }) =>
   ({ injectables, context, source }) => {
     // Collect callbacks first (while all injectables are still registered)
@@ -37,10 +41,23 @@ export const deregisterFor =
 
     const flatInjectables = toFlatInjectables(injectables);
 
-    // Fire callbacks for all injectables being deregistered (original batch semantics)
+    // Fire callbacks for all injectables being deregistered (original batch semantics),
+    // each with the token it was registered under, and its namespaced id: what
+    // an injectable injecting from within it knows as its `sourceNamespace`,
+    // when it is a scope.
     flatInjectables.forEach(injectable => {
-      callbacks.forEach(callback => {
-        callback(injectable);
+      const injectionToken = getInjectionTokenOf(injectable);
+      const namespacedId = namespacedIdByInjectableMap.get(injectable);
+
+      // A contribution to a token bound to scope is told of only to the
+      // callbacks it is within the scope of.
+      const applicable =
+        injectionToken?.boundToScope === true
+          ? getCallbacksThereFor(deregistrationCallbackToken, injectable)
+          : callbacks;
+
+      applicable.forEach(callback => {
+        callback(injectable, injectionToken, namespacedId);
       });
     });
 
@@ -56,19 +73,21 @@ export const deregisterFor =
       namespacedIdByInjectableMap,
       childrenByParentMap,
       di,
+      getInjectionTokenOf,
+      forgetInjectionTokenOf,
     });
 
     let injectWiringChanged = false;
 
     flatInjectables.forEach(injectable => {
-      if (
-        isRelatedToToken(injectable.injectionToken, injectionDecoratorToken)
-      ) {
+      const injectionToken = getInjectionTokenOf(injectable);
+
+      if (isRelatedToToken(injectionToken, injectionDecoratorToken)) {
         decoratorCache.injection = null;
         injectWiringChanged = true;
       }
 
-      if (isRelatedToToken(injectable.injectionToken, preInjectCallbackToken)) {
+      if (isRelatedToToken(injectionToken, preInjectCallbackToken)) {
         decoratorCache.preInject = null;
         injectWiringChanged = true;
       }
@@ -107,6 +126,8 @@ export const deregisterSingleFor =
     namespacedIdByInjectableMap,
     childrenByParentMap,
     di,
+    getInjectionTokenOf,
+    forgetInjectionTokenOf,
   }) =>
   injectable => {
     if (isInjectionToken(injectable)) {
@@ -145,13 +166,21 @@ export const deregisterSingleFor =
     injectableSet.delete(injectable);
     namespacedIdByInjectableMap.delete(injectable);
 
-    const tokens = getRelatedTokens(injectable.injectionToken);
+    const tokens = getRelatedTokens(getInjectionTokenOf(injectable));
 
     tokens.forEach(token => {
       const tokenSet = injectablesByInjectionToken.get(token);
       tokenSet.delete(injectable);
       invalidateRelatedInjectablesCache(tokenSet);
+
+      if (token.boundToScope === true) {
+        forgetScopesOfContributions(tokenSet);
+      }
     });
+
+    // Resolved per registration, so a later registration, in another scope,
+    // resolves afresh.
+    forgetInjectionTokenOf(injectable);
 
     overridingInjectables.delete(injectable);
   };

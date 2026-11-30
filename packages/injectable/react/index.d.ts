@@ -1,5 +1,7 @@
 /// <reference types="react" />
 import {
+  Consumption,
+  ConsumptionDi,
   DiContainer,
   DiContainerForInjection,
   Factory,
@@ -7,6 +9,7 @@ import {
   Injectable2,
   InjectionToken,
   InjectionToken2Base,
+  InjectionTokenOf,
   SpecificInjectionToken,
 } from '@ogre-tools/injectable';
 
@@ -88,18 +91,199 @@ export type InjectableComponent2<Component extends React.ComponentType<any>> =
 
 type ExcludedKeys2 = 'aliasType' | 'instantiate' | 'injectionToken';
 
+// Blocks inference from where it is used, so that T is decided elsewhere and
+// only checked here. The built-in NoInfer would do, but needs TypeScript 5.4.
+type NoInferFrom<T> = [T][T extends any ? 0 : never];
+
+// A component that declares `consumptions` is given its own `di` as the prop
+// `di`, narrowed to what it declared, as the `di` of `instantiate` is for
+// `getInjectable2`. What the component injects through it, it injects as
+// itself, from where it is registered. Whoever renders the component does not
+// give the prop, so it is not among the props of what is returned.
+//
+// Listed before the ones without `consumptions`. Those say that they take
+// none, so that a call with consumptions is not resolved to one of them: the
+// first pass of overload resolution, by subtype, would otherwise prefer them.
+export declare function getInjectableComponent2<
+  Props,
+  const Cons extends ReadonlyArray<Consumption>,
+>(
+  injectable: Omit<
+    Injectable2<() => React.ComponentType<any>>,
+    ExcludedKeys2 | 'consumptions'
+  > & {
+    id: string;
+    consumptions: Cons;
+    Component: React.ComponentType<
+      Props & { di: ConsumptionDi<Cons[number]> }
+    >;
+    PlaceholderComponent?: React.ComponentType<Omit<Props, 'di'>>;
+    injectionToken?: undefined;
+  },
+): InjectableComponent2<React.ComponentType<Omit<Props, 'di'>>>;
+
+export declare function getInjectableComponent2<
+  Component extends React.ComponentType<any>,
+  const Cons extends ReadonlyArray<Consumption>,
+>(
+  injectable: Omit<
+    Injectable2<() => Component>,
+    ExcludedKeys2 | 'consumptions'
+  > & {
+    id: string;
+    consumptions: Cons;
+    Component: React.ComponentType<
+      NoInferFrom<React.ComponentProps<Component>> & {
+        di: ConsumptionDi<Cons[number]>;
+      }
+    >;
+    PlaceholderComponent?: React.ComponentType<React.ComponentProps<Component>>;
+    injectionToken: InjectionTokenOf<
+      InjectionToken2Base<() => Component, any> & {
+        readonly __abstract?: never;
+      }
+    >;
+  },
+): InjectableComponent2<Component>;
+
+// Without a token, the component decides its own type. Listed first, so that
+// a token given as undefined, or as a value that may be undefined, is still
+// accepted as before.
 export declare function getInjectableComponent2<
   Component extends React.ComponentType<any>
 >(
-  injectable: Omit<Injectable2<() => Component>, ExcludedKeys2> & {
+  injectable: Omit<Injectable2<() => Component>, ExcludedKeys2 | 'consumptions'> & {
     id: string;
+    consumptions?: undefined;
     Component: Component;
     PlaceholderComponent?: React.ComponentType<React.ComponentProps<Component>>;
-    injectionToken?: InjectionToken2Base<() => Component, any> & {
-      readonly __abstract?: never;
-    };
+    injectionToken?: undefined;
   },
 ): InjectableComponent2<Component>;
+
+// Given a token, the token decides the component type: an inline Component
+// takes its props from it, and a narrower one (a plain function component
+// for a token of React.ComponentType) is checked against it instead of
+// narrowing the token's type.
+export declare function getInjectableComponent2<
+  Component extends React.ComponentType<any>
+>(
+  injectable: Omit<Injectable2<() => Component>, ExcludedKeys2 | 'consumptions'> & {
+    id: string;
+    consumptions?: undefined;
+    Component: NoInferFrom<Component>;
+    PlaceholderComponent?: React.ComponentType<React.ComponentProps<Component>>;
+    injectionToken?: InjectionTokenOf<
+      InjectionToken2Base<() => Component, any> & {
+        readonly __abstract?: never;
+      }
+    >;
+  },
+): InjectableComponent2<Component>;
+
+// With consumptions that may not be there: for a bunch factory making the
+// injectable component of a component it was given either plain or as an
+// `InstantiableComponent` (see `getComponentAndConsumptions`). The component
+// is given its `di` exactly when there are consumptions, if only none.
+export declare function getInjectableComponent2<
+  Props,
+  Cons extends Consumption,
+>(
+  injectable: Omit<
+    Injectable2<() => React.ComponentType<any>>,
+    ExcludedKeys2 | 'consumptions'
+  > & {
+    id: string;
+    consumptions: ReadonlyArray<Cons> | undefined;
+    Component: React.ComponentType<Props & { di?: ConsumptionDi<Cons> }>;
+    PlaceholderComponent?: React.ComponentType<Omit<Props, 'di'>>;
+    injectionToken?: undefined;
+  },
+): InjectableComponent2<React.ComponentType<Omit<Props, 'di'>>>;
+
+export declare function getInjectableComponent2<
+  Component extends React.ComponentType<any>,
+  Cons extends Consumption,
+>(
+  injectable: Omit<
+    Injectable2<() => Component>,
+    ExcludedKeys2 | 'consumptions'
+  > & {
+    id: string;
+    consumptions: ReadonlyArray<Cons> | undefined;
+    Component: React.ComponentType<
+      NoInferFrom<React.ComponentProps<Component>> & {
+        di?: ConsumptionDi<Cons>;
+      }
+    >;
+    PlaceholderComponent?: React.ComponentType<React.ComponentProps<Component>>;
+    injectionToken: InjectionTokenOf<
+      InjectionToken2Base<() => Component, any> & {
+        readonly __abstract?: never;
+      }
+    >;
+  },
+): InjectableComponent2<Component>;
+
+// A component given the way an injectable component is written, as an object
+// of its own: the `consumptions` it injects, and the `Component`, which is
+// given its `di` as the prop `di`, narrowed to what was declared. It is to a
+// component what an `Instantiable` is to a value: a bunch factory takes its
+// component as one, and makes the injectable component for it, so that the
+// component injects as that injectable, from where the bunch is registered.
+//
+//   getSomeInjectableBunch({
+//     Component: {
+//       consumptions: [someInjectionToken],
+//       Component: ({ di, someProp }) => <div>{di.inject(someInjectionToken)()}</div>,
+//     },
+//   });
+export interface InstantiableComponent<
+  Props,
+  Cons extends Consumption = never,
+> {
+  readonly consumptions?: ReadonlyArray<Cons>;
+  readonly Component: React.ComponentType<Props & { di: ConsumptionDi<Cons> }>;
+}
+
+// A component given plain, or as an `InstantiableComponent` when it injects.
+export type MaybeInstantiableComponent<
+  Props,
+  Cons extends Consumption = never,
+> = React.ComponentType<Props> | InstantiableComponent<Props, Cons>;
+
+// Tells an `InstantiableComponent` from a plain component.
+export function isInstantiableComponent<Props, Cons extends Consumption>(
+  value: MaybeInstantiableComponent<Props, Cons> | undefined,
+): value is InstantiableComponent<Props, Cons>;
+
+// What a bunch factory gives `getInjectableComponent2` for a component that
+// is either: the component, and its consumptions, which are there, if only as
+// none, exactly when the component is to be given its `di`. A factory that
+// renders the component inside one of its own hands the `di` it was given on:
+// `<Component {...props} di={di} />`.
+export function getComponentAndConsumptions<Props, Cons extends Consumption>(
+  component: MaybeInstantiableComponent<Props, Cons>,
+): {
+  Component: React.ComponentType<Props & { di?: ConsumptionDi<Cons> }>;
+  consumptions: ReadonlyArray<Cons> | undefined;
+};
+
+// For a bunch factory that hands the component on as a value, inside an
+// injectable of its own, instead of making an injectable component of it:
+// `injectables` are what to register beside that injectable, and
+// `componentFor(di)` is how that injectable comes by the component, in its
+// `instantiate`. A plain component is handed on as it is. One given with its
+// consumptions is made an injectable component under the given id, so that it
+// is given its own `di` and injects as itself, from where the bunch is
+// registered.
+export function getComponentForRegistration<Props, Cons extends Consumption>(
+  id: string,
+  given: MaybeInstantiableComponent<Props, Cons>,
+): {
+  injectables: Injectable2<() => React.ComponentType<any>>[];
+  componentFor: (di: ConsumptionDi) => React.ComponentType<Props>;
+};
 
 export type SpecificInjectionTokenComponent<
   Component extends React.ComponentType<any>,
@@ -293,7 +477,7 @@ export const DiContextProvider: React.Provider<DiContainer | DiContainerForInjec
 // declaring them as consumptions.
 export function useDi(): DiContainerForInjection;
 
-/** @deprecated Use injection hooks (`useSyncInject`, `useInjectDeferAwait`, `useInjectAsReactive`) or `getInjectableComponent` instead. */
+/** @deprecated Use `getInjectableComponent2` with `consumptions`, which is given its own `di`, or the hooks `useInject`, `useInjectDeferred` and `useInject2` instead. */
 export interface WithInjectablesSyncOptions<
   Dependencies extends object,
   Props extends object,
@@ -301,7 +485,7 @@ export interface WithInjectablesSyncOptions<
   getProps: (di: DiContainerForInjection, props: Props) => Props & Dependencies;
 }
 
-/** @deprecated Use injection hooks (`useSyncInject`, `useInjectDeferAwait`, `useInjectAsReactive`) or `getInjectableComponent` instead. */
+/** @deprecated Use `getInjectableComponent2` with `consumptions`, which is given its own `di`, or the hooks `useInject`, `useInjectDeferred` and `useInject2` instead. */
 export interface WithInjectablesAsyncOptions<
   Dependencies extends object,
   Props extends object,
@@ -313,7 +497,7 @@ export interface WithInjectablesAsyncOptions<
   getPlaceholder: React.FunctionComponent<Props>;
 }
 
-/** @deprecated Use injection hooks (`useSyncInject`, `useInjectDeferAwait`, `useInjectAsReactive`) or `getInjectableComponent` instead. */
+/** @deprecated Use `getInjectableComponent2` with `consumptions`, which is given its own `di`, or the hooks `useInject`, `useInjectDeferred` and `useInject2` instead. */
 export interface WithInjectables {
   <Dependencies extends object, Props extends object = {}>(
     Component: React.ElementType<Dependencies & Props>,
@@ -340,5 +524,5 @@ export interface WithInjectables {
   ): React.ForwardRefExoticComponent<Props & React.RefAttributes<Ref>>;
 }
 
-/** @deprecated Use injection hooks (`useSyncInject`, `useInjectDeferAwait`, `useInjectAsReactive`) or `getInjectableComponent` instead. */
+/** @deprecated Use `getInjectableComponent2` with `consumptions`, which is given its own `di`, or the hooks `useInject`, `useInjectDeferred` and `useInject2` instead. */
 export const withInjectables: WithInjectables;

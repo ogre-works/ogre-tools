@@ -81,6 +81,67 @@ describe('access-to-namespace', () => {
     ]);
   });
 
+  it('given keyed singleton using source namespace as the key, and an injectable that injects it from one scope, when that injectable is moved to another scope, it is injected the instance of the other scope', () => {
+    const di = createContainer('irrelevant');
+
+    const someSourceNamespaceSpecificInjectable = getInjectable({
+      id: 'some-source-namespace-specific',
+      instantiate: di => di.sourceNamespace,
+
+      lifecycle: lifecycleEnum.keyedSingleton({
+        getInstanceKey: di => di.sourceNamespace,
+      }),
+    });
+
+    const getScopeInjectable = id =>
+      getInjectable({
+        id,
+
+        instantiate: di => ({
+          register: injectable => di.register(injectable),
+          deregister: injectable => di.deregister(injectable),
+        }),
+
+        scope: true,
+      });
+
+    const scope1Injectable = getScopeInjectable('scope-1');
+    const scope2Injectable = getScopeInjectable('scope-2');
+
+    // Transient, for each inject of it to inject anew.
+    const someMovedInjectable = getInjectable({
+      id: 'some-moved',
+      instantiate: di => di.inject(someSourceNamespaceSpecificInjectable),
+      lifecycle: lifecycleEnum.transient,
+    });
+
+    di.register(
+      someSourceNamespaceSpecificInjectable,
+      scope1Injectable,
+      scope2Injectable,
+    );
+
+    const scope1 = di.inject(scope1Injectable);
+    const scope2 = di.inject(scope2Injectable);
+
+    scope1.register(someMovedInjectable);
+
+    const injectedInScope1 = [
+      di.inject(someMovedInjectable),
+      di.inject(someMovedInjectable),
+    ];
+
+    scope1.deregister(someMovedInjectable);
+    scope2.register(someMovedInjectable);
+
+    const injectedInScope2 = di.inject(someMovedInjectable);
+
+    expect([injectedInScope1, injectedInScope2]).toEqual([
+      ['scope-1', 'scope-1'],
+      'scope-2',
+    ]);
+  });
+
   it('given keyed singleton using source namespace as the key, when injected from nested scopes, injected instances are scope-specific', () => {
     const di = createContainer('irrelevant');
 

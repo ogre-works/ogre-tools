@@ -1,6 +1,7 @@
 import { expectAssignable, expectError, expectNotType, expectType } from 'tsd';
 import {
   createContainer,
+  deregistrationCallbackToken,
   DiContainer,
   DiContainerForInjection,
   getInjectable,
@@ -1016,6 +1017,143 @@ expectError(
     instantiate: () => () => ({ wrong: true }),
   }),
 );
+
+
+// --- consumptions: a declared family covers its nested descendants ---
+const scopedFamilyToken = getInjectionToken2<{ singleFactory: () => string }>({
+  id: 'scoped-family',
+  cardinality: 'zero-or-many',
+})((kind: string) =>
+  getInjectionToken2<{ singleFactory: () => string }>({
+    id: `scoped-family-${kind}`,
+    speciality: kind,
+    cardinality: 'zero-or-many',
+  })((scopeIds: readonly string[]) =>
+    getInjectionToken2<{ singleFactory: () => string }>({
+      id: `scoped-family-${kind}-${scopeIds.join(':')}`,
+      speciality: scopeIds.join(':'),
+      cardinality: 'one',
+    })(),
+  ),
+);
+
+getInjectable2({
+  id: 'consumes-a-nested-descendant',
+  consumptions: [scopedFamilyToken],
+  instantiate: (di) => {
+    // Two levels below the declared token is still covered by the declaration.
+    expectType<() => string>(di.inject(scopedFamilyToken.for('some-kind').for(di.scopeIds)));
+
+    return () => 'irrelevant';
+  },
+});
+
+// --- consumptions: declared tokens stay distinct, even when alike ---
+// Typed with `any` for the host's id, the two root tokens below are assignable
+// to each other. Were the declared consumptions reduced to a union, one would
+// absorb the other, and the absorbed one's `.for()` descendants would no
+// longer be injectable.
+type SomeHostKind<THostId> = TypedSpecifier<string, { hostId: THostId }>;
+type SomeHostId<H extends SomeHostKind<any>> = TypedSpecifierType<'hostId', H>;
+type SomeAddress<THostId> = { id: string } & ([THostId] extends [void] ? unknown : { hostId: THostId });
+type OpenSomething<THostId> = (opening: SomeAddress<THostId> & { input: string }) => void;
+type FocusSomething<THostId> = (address: SomeAddress<THostId>) => void;
+
+const openSomethingToken = getInjectionToken2<{
+  singleFactory: () => OpenSomething<any>;
+  manyFactory: ManyFactory<() => OpenSomething<any>>;
+}>({
+  id: 'open-something',
+  cardinality: 'zero-or-many',
+})(
+  <H extends SomeHostKind<any>>(
+    hostKind: H,
+  ): SpecificInjectionToken2<{
+    singleFactory: () => OpenSomething<SomeHostId<H>>;
+    specificTokenFactory: undefined;
+    cardinality: 'one';
+  }> =>
+    getInjectionToken2<{ singleFactory: () => OpenSomething<SomeHostId<H>> }>({
+      id: `open-something-${hostKind}`,
+      speciality: hostKind,
+      cardinality: 'one',
+    })(),
+);
+
+const focusSomethingToken = getInjectionToken2<{
+  singleFactory: () => FocusSomething<any>;
+  manyFactory: ManyFactory<() => FocusSomething<any>>;
+}>({
+  id: 'focus-something',
+  cardinality: 'zero-or-many',
+})(
+  <H extends SomeHostKind<any>>(
+    hostKind: H,
+  ): SpecificInjectionToken2<{
+    singleFactory: () => FocusSomething<SomeHostId<H>>;
+    specificTokenFactory: undefined;
+    cardinality: 'one';
+  }> =>
+    getInjectionToken2<{ singleFactory: () => FocusSomething<SomeHostId<H>> }>({
+      id: `focus-something-${hostKind}`,
+      speciality: hostKind,
+      cardinality: 'one',
+    })(),
+);
+
+const someHostKind = getTypedSpecifier<{ hostId: string }>()('some-host');
+
+getInjectable2({
+  id: 'consumes-two-alike-tokens',
+  consumptions: [openSomethingToken, focusSomethingToken],
+  instantiate: (di) => {
+    expectType<() => OpenSomething<string>>(di.inject(openSomethingToken.for(someHostKind)));
+    expectType<() => FocusSomething<string>>(di.inject(focusSomethingToken.for(someHostKind)));
+
+    return () => 'irrelevant';
+  },
+});
+
+// --- getInjectable2: injectionToken as a function of the registration scope ---
+const scopedHandlerToken = getInjectionToken2<{
+  singleFactory: () => (event: string) => void;
+  manyFactory: ManyFactory<() => (event: string) => void>;
+}>({
+  id: 'scoped-handler',
+  cardinality: 'zero-or-many',
+})((scopeId: string) =>
+  getInjectionToken2<{ singleFactory: () => (event: string) => void }>({
+    id: `scoped-handler-${scopeId}`,
+    speciality: scopeId,
+    cardinality: 'one',
+  })(),
+);
+
+const scopedHandlerImpl = getInjectable2({
+  id: 'scoped-handler-impl',
+  instantiate: () => () => (event: string) => {},
+  injectionToken: ({ scopeIds }) => scopedHandlerToken.for(scopeIds.join(':')),
+});
+
+// F stays the implementation's own, inferred with the token's contract
+// flowing in from the function form just as from a plain token.
+expectType<Injectable2<() => (event: string) => void>>(scopedHandlerImpl);
+
+// The scope is typed: only `scopeIds` exists on it.
+getInjectable2({
+  id: 'scoped-handler-impl-2',
+  instantiate: () => () => (event: string) => {},
+  // @ts-expect-error - no such property on the registration scope
+  injectionToken: ({ nope }) => scopedHandlerToken.for(String(nope)),
+});
+
+// The implementation must still satisfy the token's factory contract.
+// @ts-expect-error - factory takes a number, the token wants a string
+getInjectable2({
+  id: 'scoped-handler-impl-3',
+  instantiate: () => () => (event: number) => {},
+  injectionToken: ({ scopeIds }) => scopedHandlerToken.for(scopeIds.join(':')),
+});
 
 // --- getInjectable (v1): same narrow-vs-wide behavior at inject sites ---
 
@@ -2309,7 +2447,8 @@ expectError(
   })(),
 );
 
-// a specific token may omit the cardinality, inheriting its family's
+// a specific token made with no cardinality, which is deprecated, is typed as
+// of every cardinality: its type cannot take its family's
 expectType<Cardinality | undefined>(
   getInjectionToken2<{ singleFactory: GetGreeting }>({
     id: 'inheriting-specific',
@@ -4149,3 +4288,210 @@ getInjectable({
     return 'irrelevant';
   },
 });
+
+// ======================================================================
+// deregistrationCallbackToken type tests
+// ======================================================================
+
+// an injectable2 can be a callback for deregistration, and is told what is
+// being deregistered, under which token, and its namespaced id
+getInjectable2({
+  id: 'some-deregistration-callback',
+
+  instantiate: () => () => (injectable, injectionToken, namespacedId) => {
+    expectType<string>(injectable.id);
+    expectAssignable<object | undefined>(injectionToken);
+    expectType<string>(namespacedId);
+  },
+
+  injectionToken: deregistrationCallbackToken,
+});
+
+// ---------------------------------------------------------------------------
+// Tokens bound to scope
+// ---------------------------------------------------------------------------
+
+const someTokenBoundToScope = getInjectionToken2<{ singleFactory: () => string }>({
+  id: "some-token-bound-to-scope",
+  cardinality: "one",
+  boundToScope: true,
+})();
+
+expectType<boolean | undefined>(someTokenBoundToScope.boundToScope);
+
+// Binding is said with a boolean.
+expectError(
+  getInjectionToken2<{ singleFactory: () => string }>({
+    id: "some-token-bound-to-scope-wrongly",
+    cardinality: "one",
+    boundToScope: "yes",
+  })(),
+);
+
+// --- Mixins of the di ---
+import { getDiMixin, type DiMixin, type DiMixinMember } from '.';
+
+{
+  const someMixin = getDiMixin({
+    id: 'some-mixin',
+
+    members: {
+      // A member is given a di that injects anything, as the party it is read from.
+      someMember: di => (alias: Injectable2<() => string>) => di.inject(alias)(),
+    },
+  });
+
+  expectAssignable<DiMixin<{ someMember: DiMixinMember }>>(someMixin);
+
+  // Only a container registers mixins.
+  expectType<void>(createContainer('some-container').registerMixin(someMixin));
+
+  // A member is a function of the di.
+  expectError(getDiMixin({ id: 'some-mixin', members: { someMember: 'not-a-function' } }));
+
+  // What is registered is a mixin.
+  expectError(createContainer('some-container').registerMixin({ id: 'some-mixin' }));
+
+  getInjectable2({
+    id: 'some-injectable-that-would-register-a-mixin',
+
+    instantiate: di => {
+      // @ts-expect-error -- the di of an injectable does not register mixins.
+      di.registerMixin(someMixin);
+
+      return () => undefined;
+    },
+  });
+}
+
+// --- Typing the members of a mixin of one's own ---
+import type * as OfInjectable from '.';
+
+// The package that has the mixin declares its members on the di of an
+// injecting party, and on the container's own di.
+declare module '.' {
+  interface ConsumptionDi<Cons extends OfInjectable.Consumption = never> {
+    someInjectOfSomeMixin: <F extends OfInjectable.Factory>(
+      alias: OfInjectable.Consumable<Cons> & OfInjectable.Alias2<F>,
+    ) => F;
+  }
+
+  interface DiContainer {
+    someInjectOfSomeMixin: <F extends OfInjectable.Factory>(
+      alias: OfInjectable.Alias2<F>,
+    ) => F;
+  }
+}
+
+{
+  const someDeclaredToken = getInjectionToken2<{ singleFactory: () => string }>({
+    id: 'some-token-declared-for-a-mixin',
+    cardinality: 'one',
+  })();
+
+  // Of a shape of its own: types tell tokens apart by shape alone.
+  const someUndeclaredToken = getInjectionToken2<{
+    singleFactory: () => { some: 'shape-of-undeclared' };
+  }>({
+    id: 'some-token-not-declared-for-a-mixin',
+    cardinality: 'one',
+  })();
+
+  getInjectable2({
+    id: 'some-injectable-reading-a-member-of-a-mixin',
+    consumptions: [someDeclaredToken],
+
+    instantiate: di => {
+      // The member is there in the di of a v2 injectable, typed by what was declared.
+      expectType<() => string>(di.someInjectOfSomeMixin(someDeclaredToken));
+
+      // A token that was not declared as a consumption is refused, as for an inject.
+      expectError(di.someInjectOfSomeMixin(someUndeclaredToken));
+
+      return () => undefined;
+    },
+  });
+
+  // The container's own di has the member too, and takes anything.
+  const someContainer = createContainer('some-container');
+
+  expectType<() => string>(someContainer.someInjectOfSomeMixin(someDeclaredToken));
+
+  expectType<() => { some: 'shape-of-undeclared' }>(
+    someContainer.someInjectOfSomeMixin(someUndeclaredToken),
+  );
+
+  // The di of a v1 injectable gets no members of mixins.
+  getInjectable({
+    id: 'some-v1-injectable-reading-a-member-of-a-mixin',
+
+    instantiate: di => {
+      expectError(di.someInjectOfSomeMixin(someDeclaredToken));
+
+      return 'irrelevant';
+    },
+  });
+}
+
+// --- A specific token declares its cardinality ---
+{
+  type Format = { singleFactory: (some: number) => string };
+
+  // Deprecated: made with no cardinality, the specific token takes its
+  // general token's at runtime only.
+  const someFamilyOfUndeclared = getInjectionToken2<Format>({
+    id: 'some-family-of-undeclared',
+    cardinality: 'zero-or-many',
+  })((specifier: string) =>
+    getInjectionToken2<Format>({ id: specifier, speciality: specifier })(),
+  );
+
+  const someFamilyOfSame = getInjectionToken2<Format>({
+    id: 'some-family-of-same',
+    cardinality: 'zero-or-many',
+  })((specifier: string) =>
+    getInjectionToken2<Format>({
+      id: specifier,
+      speciality: specifier,
+      cardinality: 'zero-or-many',
+    })(),
+  );
+
+  // A specific token may be of a cardinality of its own.
+  const someFamilyOfOwn = getInjectionToken2<Format>({
+    id: 'some-family-of-own',
+    cardinality: 'zero-or-many',
+  })((specifier: string) =>
+    getInjectionToken2<Format>({
+      id: specifier,
+      speciality: specifier,
+      cardinality: 'one',
+    })(),
+  );
+
+  getInjectable2({
+    id: 'some-injectable-of-specific-tokens',
+    consumptions: [someFamilyOfUndeclared, someFamilyOfSame, someFamilyOfOwn],
+
+    instantiate: di => {
+      // No way to inject takes a specific token of no declared cardinality.
+      expectError(di.inject(someFamilyOfUndeclared.for('some-specifier')));
+      expectError(di.injectMaybe(someFamilyOfUndeclared.for('some-specifier')));
+      expectError(di.injectMany(someFamilyOfUndeclared.for('some-specifier')));
+      expectError(di.injectManyWithMeta(someFamilyOfUndeclared.for('some-specifier')));
+
+      // Declared, it is injected as its cardinality says.
+      expectType<(some: number) => string[]>(
+        di.injectMany(someFamilyOfSame.for('some-specifier')),
+      );
+
+      expectType<(some: number) => string>(
+        di.inject(someFamilyOfOwn.for('some-specifier')),
+      );
+
+      expectError(di.injectMany(someFamilyOfOwn.for('some-specifier')));
+
+      return () => undefined;
+    },
+  });
+}

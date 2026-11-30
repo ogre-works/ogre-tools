@@ -33,6 +33,8 @@ export function getPropsFromPlugins(
   ...plugins: Plugin<Record<string, unknown>, Record<string, unknown>>[]
 ): PluginsResult {
   let currentProps = initialProps;
+  // The first plugin sees the props as given, keys set to undefined included; what it hands on has none.
+  let holdsNoUndefinedValues = false;
   const collectedRefs: Ref<HTMLElement>[] = [];
   const collectedWrappers: WrapperEntry[] = [];
 
@@ -53,19 +55,13 @@ export function getPropsFromPlugins(
       output.$wrapper = undefined;
     }
 
-    for (const key in currentProps) {
-      if (!(key in output)) {
-        output[key] = currentProps[key];
-      }
+    if (!onlyRemovesAbsentProps(output, currentProps)) {
+      currentProps = mergedOver(currentProps, output);
+    } else if (!holdsNoUndefinedValues) {
+      currentProps = withoutUndefinedValues(currentProps);
     }
 
-    for (const key in output) {
-      if (output[key] === undefined) {
-        delete output[key];
-      }
-    }
-
-    currentProps = output;
+    holdsNoUndefinedValues = true;
   }
 
   return {
@@ -74,3 +70,50 @@ export function getPropsFromPlugins(
     wrappers: collectedWrappers,
   };
 }
+
+// Most plugins find none of their props on an element, and only say so: `{ $flex: undefined }`.
+// The props stay as they are then, without being copied once per plugin of every element rendered.
+const onlyRemovesAbsentProps = (
+  output: Record<string, unknown>,
+  props: Record<string, unknown>,
+) => {
+  for (const key in output) {
+    if (output[key] !== undefined || key in props) {
+      return false;
+    }
+  }
+
+  return true;
+};
+
+// The keys of the output come first, then the props it leaves alone, and a key set to undefined goes.
+const mergedOver = (
+  props: Record<string, unknown>,
+  output: Record<string, unknown>,
+) => {
+  const merged: Record<string, unknown> = {};
+
+  for (const key in output) {
+    if (output[key] !== undefined) {
+      merged[key] = output[key];
+    }
+  }
+
+  for (const key in props) {
+    if (!(key in output) && props[key] !== undefined) {
+      merged[key] = props[key];
+    }
+  }
+
+  return merged;
+};
+
+const withoutUndefinedValues = (props: Record<string, unknown>) => {
+  for (const key in props) {
+    if (props[key] === undefined) {
+      return mergedOver({}, props);
+    }
+  }
+
+  return props;
+};
