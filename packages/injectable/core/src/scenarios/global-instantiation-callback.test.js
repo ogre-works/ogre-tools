@@ -731,6 +731,46 @@ describe('global-instantiation-callback', () => {
     });
   });
 
+  describe('given a callback that keeps proceed without calling it, and an injection that has failed for it', () => {
+    let keptProceed;
+    let instantiateMock;
+
+    beforeEach(() => {
+      di.addGlobalInstantiationCallback((id, proceed) => {
+        keptProceed = proceed;
+      });
+
+      instantiateMock = jest.fn(() => 10);
+
+      const someInjectable = getInjectable({
+        id: 'some-id',
+        instantiate: instantiateMock,
+      });
+
+      di.register(someInjectable);
+
+      attempt(() => di.inject(someInjectable));
+    });
+
+    describe('when proceeding later', () => {
+      let proceeding;
+
+      beforeEach(() => {
+        proceeding = attempt(keptProceed);
+      });
+
+      it('throws that the callback had already returned', () => {
+        expect(proceeding.error.message).toBe(
+          'Tried to proceed with the instantiation of "some-id" after its global instantiation callback had returned.',
+        );
+      });
+
+      it('does not instantiate', () => {
+        expect(instantiateMock).not.toHaveBeenCalled();
+      });
+    });
+  });
+
   describe('given a callback and its disposer', () => {
     let callbackSpy;
     let dispose;
@@ -843,3 +883,11 @@ describe('global-instantiation-callback', () => {
     });
   });
 });
+
+const attempt = toBeAttempted => {
+  try {
+    return { value: toBeAttempted() };
+  } catch (error) {
+    return { error };
+  }
+};

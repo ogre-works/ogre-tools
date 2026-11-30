@@ -123,7 +123,9 @@ export interface DiContainer extends DiContainerForInjection {
 }
 
 // A global instantiation callback is told the namespaced id of what is being
-// instantiated and decides when it happens by calling `proceed` exactly once.
+// instantiated and decides when it happens by calling `proceed` exactly once,
+// before it returns. An async callback, or one that keeps `proceed` for later,
+// makes the injection throw, and so does the `proceed` called late.
 // It never sees the di, the params or the instance, which may be a secret:
 // `proceed` returns nothing, and neither does the callback.
 export type GlobalInstantiationCallback = (id: string, proceed: () => void) => void;

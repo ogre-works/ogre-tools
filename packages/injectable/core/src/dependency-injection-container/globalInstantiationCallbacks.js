@@ -79,11 +79,20 @@ export const instantiateUnderGlobalInstantiationCallback = (
   let instance;
   let proceeded = false;
   let instantiated = false;
+  let returned = false;
 
-  globalInstantiationCallback(id, () => {
+  const proceed = () => {
     if (proceeded) {
       throw new Error(
         `Tried to proceed with the instantiation of "${id}" more than once.`,
+      );
+    }
+
+    // A proceed kept past its callback would instantiate outside any inject:
+    // its side effects would happen, and the instance would be thrown away.
+    if (returned) {
+      throw new Error(
+        `Tried to proceed with the instantiation of "${id}" after its global instantiation callback had returned.`,
       );
     }
 
@@ -92,7 +101,13 @@ export const instantiateUnderGlobalInstantiationCallback = (
     instance = instantiate();
 
     instantiated = true;
-  });
+  };
+
+  try {
+    globalInstantiationCallback(id, proceed);
+  } finally {
+    returned = true;
+  }
 
   if (!instantiated) {
     throw new Error(
