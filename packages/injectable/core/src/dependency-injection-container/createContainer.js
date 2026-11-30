@@ -36,33 +36,7 @@ import { getApplicableDecoratorsFor } from './getApplicableDecoratorsFor';
 import { injectionTokenResolutionFor } from './injectionTokenResolutionFor';
 import { isCompositeStorage } from './privateInjectFor';
 import { scopeBindingFor } from './scopeBinding';
-
-// Folds the installed global instantiation callbacks into one function with
-// the same shape, each wrapping the next and the last wrapping the real
-// instantiation. First added is outermost.
-//
-// Folded once per add/dispose rather than per instantiation, so the cost on
-// the instantiation path is one call plus the adapter closures the fold needs
-// to carry `proceed` inward — and nothing at all while no callback is
-// installed.
-const composeInstantiationCallbacks = callbacks => {
-  if (callbacks.length === 0) {
-    return undefined;
-  }
-
-  if (callbacks.length === 1) {
-    return callbacks[0];
-  }
-
-  return callbacks.reduceRight(
-    // A block body, so that what an inner callback returns never reaches the
-    // outer one through proceed.
-    (inner, callback) => (id, proceed) =>
-      callback(id, () => {
-        inner(id, proceed);
-      }),
-  );
-};
+import { globalInstantiationCallbacksFor } from './globalInstantiationCallbacks';
 
 export default containerId => {
   const injectableSet = new Set();
@@ -85,14 +59,8 @@ export default containerId => {
   const namespacedIdByInjectableMap = new Map();
   const childrenByParentMap = new Map();
 
-  // Global instantiation callbacks, outermost first, and the single composed
-  // function they fold into. `undefined` when none are installed, which is
-  // what lets the instantiation path skip this machinery entirely.
-  //
-  // Each add gets an entry of its own, so that its disposer removes exactly
-  // that add even when the same function has been added more than once.
-  let globalInstantiationCallbackEntries = [];
-  let composedGlobalInstantiationCallback = undefined;
+  const { getGlobalInstantiationCallback, addGlobalInstantiationCallback } =
+    globalInstantiationCallbacksFor();
 
   const getNamespacedId = getNamespacedIdFor(injectableAndRegistrationContext);
   const getScopedId = getScopedIdFor(injectableAndRegistrationContext);
@@ -189,36 +157,6 @@ export default containerId => {
     return callbacks;
   };
 
-  const getGlobalInstantiationCallback = () =>
-    composedGlobalInstantiationCallback;
-
-  const setGlobalInstantiationCallbackEntries = entries => {
-    globalInstantiationCallbackEntries = entries;
-
-    composedGlobalInstantiationCallback = composeInstantiationCallbacks(
-      entries.map(entry => entry.callback),
-    );
-  };
-
-  const addGlobalInstantiationCallback = callback => {
-    const entry = { callback };
-
-    setGlobalInstantiationCallbackEntries([
-      ...globalInstantiationCallbackEntries,
-      entry,
-    ]);
-
-    return () => {
-      if (!globalInstantiationCallbackEntries.includes(entry)) {
-        return;
-      }
-
-      setGlobalInstantiationCallbackEntries(
-        globalInstantiationCallbackEntries.filter(x => x !== entry),
-      );
-    };
-  };
-
   const getSideEffectsArePrevented = injectable =>
     sideEffectsArePrevented &&
     injectable.causesSideEffects &&
@@ -289,6 +227,9 @@ export default containerId => {
     getScopedId,
     getApplicableDecorators,
     ofContainer,
+    // A getter of its own rather than a member of `ofContainer`: what is on
+    // `ofContainer` can be reached from the `di` of any injectable2, through
+    // the key it keeps it under, and the callbacks are the container's alone.
     getGlobalInstantiationCallback,
   });
 

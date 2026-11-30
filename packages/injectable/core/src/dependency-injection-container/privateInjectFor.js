@@ -6,6 +6,7 @@ import { instantiationDecoratorToken } from './tokens';
 import { CompositeMap } from '../composite-map/composite-map';
 import { LruCompositeMap } from '../composite-map/lru-composite-map';
 import flow from './fastFlow';
+import { instantiateUnderGlobalInstantiationCallback } from './globalInstantiationCallbacks';
 
 // Pre-allocated key for singleton instance lookup — avoids array creation per inject()
 const singletonCompositeKey = [storedInstanceKey];
@@ -338,42 +339,19 @@ const instantiate = (
     return decorated(minimalDi, ...instantiationParameters);
   }
 
-  // Memoized at registration, rather than walking the registration tree per
-  // instantiation. Keyed on `target` for the same reason the decorators are:
-  // an imperative override is a stand-in that was never registered and so has
-  // no entry of its own, and should report the identity it stands in for.
-  const id = namespacedIdByInjectableMap.get(target);
-
-  // The callback only gets to say when the instantiation happens. The di, the
-  // params and the instance stay here: an instance may well be a secret, and
-  // a callback that cannot see one cannot leak or replace it either.
-  let instance;
-  let proceeded = false;
-  let instantiated = false;
-
-  globalInstantiationCallback(id, () => {
-    if (proceeded) {
-      throw new Error(
-        `Tried to proceed with the instantiation of "${id}" more than once.`,
-      );
-    }
-
-    proceeded = true;
-
-    instance = isV2
-      ? decorated(minimalDi)(...instantiationParameters)
-      : decorated(minimalDi, ...instantiationParameters);
-
-    instantiated = true;
-  });
-
-  if (!instantiated) {
-    throw new Error(
-      `A global instantiation callback returned without "${id}" having been instantiated.`,
-    );
-  }
-
-  return instance;
+  return instantiateUnderGlobalInstantiationCallback(
+    globalInstantiationCallback,
+    // Memoized at registration, rather than walking the registration tree per
+    // instantiation. Keyed on `target` for the same reason the decorators are:
+    // an imperative override is a stand-in that was never registered and so
+    // has no entry of its own, and should report the identity it stands in
+    // for.
+    namespacedIdByInjectableMap.get(target),
+    () =>
+      isV2
+        ? decorated(minimalDi)(...instantiationParameters)
+        : decorated(minimalDi, ...instantiationParameters),
+  );
 };
 
 const ensureInstanceMap = (instancesByInjectableMap, key) => {
