@@ -39,7 +39,7 @@ describe('global-instantiation-callback', () => {
           value = di.inject(someInjectable);
         });
 
-        it('calls the callback with the expected arguments', () => {
+        it('calls the callback with only the id and a proceed', () => {
           expect(callbackSpy).toHaveBeenCalledWith(
             'some-id',
             expect.any(Function),
@@ -79,7 +79,7 @@ describe('global-instantiation-callback', () => {
           value = di.inject(someInjectable);
         });
 
-        it('calls the callback with the expected arguments', () => {
+        it('calls the callback with only the id and a proceed', () => {
           expect(callbackSpy).toHaveBeenCalledWith(
             'some-id',
             expect.any(Function),
@@ -197,23 +197,39 @@ describe('global-instantiation-callback', () => {
         di.register(someInjectable);
       });
 
-      it('when injecting with a parameter, does not pass the parameter to the callback', () => {
-        expect(di.inject(someInjectable, 'some-key')).toBe(
-          'instance-for-some-key',
-        );
+      describe('when injecting with some key', () => {
+        let value;
 
-        expect(callbackSpy).toHaveBeenCalledWith(
-          'some-id',
-          expect.any(Function),
-        );
-      });
+        beforeEach(() => {
+          value = di.inject(someInjectable, 'some-key');
+        });
 
-      it('when injecting with different parameters, calls the callback once per instance', () => {
-        di.inject(someInjectable, 'a');
-        di.inject(someInjectable, 'b');
-        di.inject(someInjectable, 'a');
+        it('instantiates with the key', () => {
+          expect(value).toBe('instance-for-some-key');
+        });
 
-        expect(callbackSpy).toHaveBeenCalledTimes(2);
+        it('does not pass the key to the callback', () => {
+          expect(callbackSpy).toHaveBeenCalledWith(
+            'some-id',
+            expect.any(Function),
+          );
+        });
+
+        it('when injecting with the same key again, does not call the callback', () => {
+          callbackSpy.mockClear();
+
+          di.inject(someInjectable, 'some-key');
+
+          expect(callbackSpy).not.toHaveBeenCalled();
+        });
+
+        it('when injecting with some other key, calls the callback once', () => {
+          callbackSpy.mockClear();
+
+          di.inject(someInjectable, 'some-other-key');
+
+          expect(callbackSpy).toHaveBeenCalledTimes(1);
+        });
       });
     });
 
@@ -257,35 +273,47 @@ describe('global-instantiation-callback', () => {
         di.register(someInjectable, someDependency);
       });
 
-      it('when injecting, instantiates with the dependency and the param', () => {
-        expect(di.inject(someInjectable, 'some-param')).toBe(
-          'some-dependency-value-some-param',
-        );
-      });
+      describe('when injecting with a param', () => {
+        let value;
 
-      it('when injecting, does not pass the param to the callback', () => {
-        di.inject(someInjectable, 'some-param');
+        beforeEach(() => {
+          value = di.inject(someInjectable, 'some-param');
+        });
 
-        expect(callbackSpy).toHaveBeenCalledWith(
-          'some-id',
-          expect.any(Function),
-        );
+        it('instantiates with the dependency and the param', () => {
+          expect(value).toBe('some-dependency-value-some-param');
+        });
+
+        it('does not pass the param to the callback', () => {
+          expect(callbackSpy).toHaveBeenCalledWith(
+            'some-id',
+            expect.any(Function),
+          );
+        });
       });
     });
 
-    it('given a transient injectable, calls the callback for every injection', () => {
-      const someInjectable = getInjectable({
-        id: 'some-id',
-        lifecycle: lifecycleEnum.transient,
-        instantiate: () => ({}),
+    describe('given a transient injectable has been injected', () => {
+      let someInjectable;
+
+      beforeEach(() => {
+        someInjectable = getInjectable({
+          id: 'some-id',
+          lifecycle: lifecycleEnum.transient,
+          instantiate: () => ({}),
+        });
+
+        di.register(someInjectable);
+        di.inject(someInjectable);
       });
 
-      di.register(someInjectable);
+      it('when injecting it again, calls the callback again', () => {
+        callbackSpy.mockClear();
 
-      di.inject(someInjectable);
-      di.inject(someInjectable);
+        di.inject(someInjectable);
 
-      expect(callbackSpy).toHaveBeenCalledTimes(2);
+        expect(callbackSpy).toHaveBeenCalledTimes(1);
+      });
     });
   });
 
@@ -368,7 +396,7 @@ describe('global-instantiation-callback', () => {
       );
     });
 
-    it('when injecting an injectable that does not throw, does not interfere', () => {
+    it('when injecting an injectable that does not throw, injects its instance', () => {
       const someInjectable = getInjectable({
         id: 'some-id',
         instantiate: () => 10,
@@ -398,28 +426,38 @@ describe('global-instantiation-callback', () => {
       di.addGlobalInstantiationCallback(callbackFor('second'));
     });
 
-    it('when injecting, calls them with the first added outermost', () => {
-      const someInjectable = getInjectable({
-        id: 'some-id',
+    describe('when injecting', () => {
+      let value;
 
-        instantiate: () => {
-          callOrder.push('instantiate');
+      beforeEach(() => {
+        const someInjectable = getInjectable({
+          id: 'some-id',
 
-          return 10;
-        },
+          instantiate: () => {
+            callOrder.push('instantiate');
+
+            return 10;
+          },
+        });
+
+        di.register(someInjectable);
+
+        value = di.inject(someInjectable);
       });
 
-      di.register(someInjectable);
+      it('calls them with the first added outermost', () => {
+        expect(callOrder).toEqual([
+          'first-before',
+          'second-before',
+          'instantiate',
+          'second-after',
+          'first-after',
+        ]);
+      });
 
-      expect(di.inject(someInjectable)).toBe(10);
-
-      expect(callOrder).toEqual([
-        'first-before',
-        'second-before',
-        'instantiate',
-        'second-after',
-        'first-after',
-      ]);
+      it('injects the instance', () => {
+        expect(value).toBe(10);
+      });
     });
   });
 
@@ -479,7 +517,7 @@ describe('global-instantiation-callback', () => {
       di.addGlobalInstantiationCallback(() => {});
     });
 
-    it('when injecting, throws', () => {
+    it('when injecting, throws that the injectable was not instantiated', () => {
       const someInjectable = getInjectable({
         id: 'some-id',
         instantiate: () => 10,
@@ -504,7 +542,7 @@ describe('global-instantiation-callback', () => {
       });
     });
 
-    it('when injecting an injectable that throws, throws', () => {
+    it('when injecting an injectable that throws, throws that it was not instantiated, rather than injecting nothing', () => {
       const someInjectable = getInjectable({
         id: 'some-id',
 
@@ -529,7 +567,7 @@ describe('global-instantiation-callback', () => {
       });
     });
 
-    it('when injecting, throws', () => {
+    it('when injecting, throws that it proceeded more than once', () => {
       const someInjectable = getInjectable({
         id: 'some-id',
         instantiate: () => 10,
@@ -556,28 +594,50 @@ describe('global-instantiation-callback', () => {
       });
     });
 
-    it('when injecting an injectable1, proceeding yields nothing and the instance is not replaced', () => {
-      const someInjectable = getInjectable({
-        id: 'some-id',
-        instantiate: () => 'some-secret',
+    describe('when injecting an injectable1', () => {
+      let value;
+
+      beforeEach(() => {
+        const someInjectable = getInjectable({
+          id: 'some-id',
+          instantiate: () => 'some-secret',
+        });
+
+        di.register(someInjectable);
+
+        value = di.inject(someInjectable);
       });
 
-      di.register(someInjectable);
+      it('proceeding yields nothing', () => {
+        expect(proceedResults).toEqual([undefined]);
+      });
 
-      expect(di.inject(someInjectable)).toBe('some-secret');
-      expect(proceedResults).toEqual([undefined]);
+      it('injects the instance, not what the callback returns', () => {
+        expect(value).toBe('some-secret');
+      });
     });
 
-    it('when injecting an injectable2, proceeding yields nothing and the instance is not replaced', () => {
-      const someInjectable = getInjectable2({
-        id: 'some-id',
-        instantiate: () => () => 'some-secret',
+    describe('when injecting an injectable2', () => {
+      let value;
+
+      beforeEach(() => {
+        const someInjectable = getInjectable2({
+          id: 'some-id',
+          instantiate: () => () => 'some-secret',
+        });
+
+        di.register(someInjectable);
+
+        value = di.inject(someInjectable);
       });
 
-      di.register(someInjectable);
+      it('proceeding yields nothing', () => {
+        expect(proceedResults).toEqual([undefined]);
+      });
 
-      expect(di.inject(someInjectable)).toBe('some-secret');
-      expect(proceedResults).toEqual([undefined]);
+      it('injects the instance, not what the callback returns', () => {
+        expect(value).toBe('some-secret');
+      });
     });
   });
 
@@ -639,7 +699,7 @@ describe('global-instantiation-callback', () => {
       di.register(someInjectable);
 
       expect(() => di.inject(someInjectable)).toThrow(
-        'outer: inner: some-error',
+        /^outer: inner: some-error$/,
       );
     });
   });
@@ -690,32 +750,48 @@ describe('global-instantiation-callback', () => {
       di.register(someInjectable);
     });
 
-    it('when disposed, no longer calls the callback', () => {
-      dispose();
+    describe('when disposed, and injecting', () => {
+      let value;
 
-      expect(di.inject(someInjectable)).toBe(10);
-      expect(callbackSpy).not.toHaveBeenCalled();
+      beforeEach(() => {
+        dispose();
+
+        value = di.inject(someInjectable);
+      });
+
+      it('does not call the callback', () => {
+        expect(callbackSpy).not.toHaveBeenCalled();
+      });
+
+      it('injects the instance', () => {
+        expect(value).toBe(10);
+      });
     });
 
-    it('given the same callback added twice, when disposing one twice, still calls it for the other', () => {
-      di.addGlobalInstantiationCallback(callbackSpy);
+    describe('given the same callback has been added again', () => {
+      beforeEach(() => {
+        di.addGlobalInstantiationCallback(callbackSpy);
+      });
 
-      dispose();
-      dispose();
+      describe('when disposing the first add', () => {
+        beforeEach(() => {
+          dispose();
+        });
 
-      di.inject(someInjectable);
+        it('when injecting, still calls it for the other add', () => {
+          di.inject(someInjectable);
 
-      expect(callbackSpy).toHaveBeenCalledTimes(1);
-    });
+          expect(callbackSpy).toHaveBeenCalledTimes(1);
+        });
 
-    it('given the same callback added twice, when disposing one, still calls it for the other', () => {
-      di.addGlobalInstantiationCallback(callbackSpy);
+        it('when disposing the first add again, and injecting, still calls it for the other add', () => {
+          dispose();
 
-      dispose();
+          di.inject(someInjectable);
 
-      di.inject(someInjectable);
-
-      expect(callbackSpy).toHaveBeenCalledTimes(1);
+          expect(callbackSpy).toHaveBeenCalledTimes(1);
+        });
+      });
     });
   });
 
@@ -747,17 +823,23 @@ describe('global-instantiation-callback', () => {
       di.addGlobalInstantiationCallback(callbackSpy);
     });
 
-    it('when injecting, the instance is the decorated one', () => {
-      expect(di.inject(someInjectable)).toBe(11);
-    });
+    describe('when injecting', () => {
+      let value;
 
-    it('when injecting, the callback also fires for the decorator itself', () => {
-      di.inject(someInjectable);
+      beforeEach(() => {
+        value = di.inject(someInjectable);
+      });
 
-      expect(callbackSpy.mock.calls.map(call => call[0])).toEqual([
-        'some-decorator',
-        'some-id',
-      ]);
+      it('injects the decorated instance', () => {
+        expect(value).toBe(11);
+      });
+
+      it('calls the callback for the decorator too, before the decorated injectable', () => {
+        expect(callbackSpy.mock.calls.map(call => call[0])).toEqual([
+          'some-decorator',
+          'some-id',
+        ]);
+      });
     });
   });
 });
