@@ -542,20 +542,35 @@ describe('global-instantiation-callback', () => {
       });
     });
 
-    it('when injecting an injectable that throws, throws that it was not instantiated, rather than injecting nothing', () => {
-      const someInjectable = getInjectable({
-        id: 'some-id',
+    describe('when injecting an injectable that throws', () => {
+      let someError;
+      let injecting;
 
-        instantiate: () => {
-          throw new Error('some-error');
-        },
+      beforeEach(() => {
+        someError = new Error('some-error');
+
+        const someInjectable = getInjectable({
+          id: 'some-id',
+
+          instantiate: () => {
+            throw someError;
+          },
+        });
+
+        di.register(someInjectable);
+
+        injecting = attempt(() => di.inject(someInjectable));
       });
 
-      di.register(someInjectable);
+      it('throws that the callback swallowed the error, rather than injecting nothing', () => {
+        expect(injecting.error.message).toBe(
+          'A global instantiation callback swallowed the error of instantiating "some-id".',
+        );
+      });
 
-      expect(() => di.inject(someInjectable)).toThrow(
-        'A global instantiation callback returned without "some-id" having been instantiated.',
-      );
+      it('throws with the swallowed error as the cause', () => {
+        expect(injecting.error.cause).toBe(someError);
+      });
     });
   });
 

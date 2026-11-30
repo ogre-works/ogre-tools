@@ -80,6 +80,8 @@ export const instantiateUnderGlobalInstantiationCallback = (
   let proceeded = false;
   let instantiated = false;
   let returned = false;
+  let failed = false;
+  let failure;
 
   const proceed = () => {
     if (proceeded) {
@@ -98,7 +100,14 @@ export const instantiateUnderGlobalInstantiationCallback = (
 
     proceeded = true;
 
-    instance = instantiate();
+    try {
+      instance = instantiate();
+    } catch (error) {
+      failed = true;
+      failure = error;
+
+      throw error;
+    }
 
     instantiated = true;
   };
@@ -107,6 +116,13 @@ export const instantiateUnderGlobalInstantiationCallback = (
     globalInstantiationCallback(id, proceed);
   } finally {
     returned = true;
+  }
+
+  if (failed) {
+    throw new Error(
+      `A global instantiation callback swallowed the error of instantiating "${id}".`,
+      { cause: failure },
+    );
   }
 
   if (!instantiated) {
