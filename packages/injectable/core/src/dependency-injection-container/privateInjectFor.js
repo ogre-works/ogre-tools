@@ -317,7 +317,29 @@ const instantiate = (
     );
   }
 
-  return instantiateUnderGlobalInstantiationCallback(
+  return instantiateUnderCallback(
+    injectableToBeInstantiated,
+    minimalDi,
+    instantiationParameters,
+    getApplicableDecorators,
+    namespacedIdByInjectableMap,
+    globalInstantiationCallback,
+  );
+};
+
+// A function of its own, apart from `instantiate`: the closure below captures
+// the parameters, and a function holding such a closure allocates a context
+// for them on every call, whether the closure is created or not. Left in
+// `instantiate`, that cost every instantiation ~6% with no callback installed.
+const instantiateUnderCallback = (
+  injectableToBeInstantiated,
+  minimalDi,
+  instantiationParameters,
+  getApplicableDecorators,
+  namespacedIdByInjectableMap,
+  globalInstantiationCallback,
+) =>
+  instantiateUnderGlobalInstantiationCallback(
     globalInstantiationCallback,
     // Memoized at registration, rather than walking the registration tree per
     // instantiation. Keyed on what an imperative override stands in for, as
@@ -339,7 +361,6 @@ const instantiate = (
         getApplicableDecorators,
       ),
   );
-};
 
 const instantiateDecorated = (
   injectableToBeInstantiated,
