@@ -122,19 +122,24 @@ export interface DiContainer extends DiContainerForInjection {
   addGlobalInstantiationCallback: (cb: GlobalInstantiationCallback) => () => void;
 }
 
-// The di a global instantiation callback is handed is the very one the
-// injectable's own `instantiate` receives: v1-shaped for an `Injectable`,
-// v2-shaped (factory-returning `inject`) for an `Injectable2`. Narrow before
-// reaching into it; a pass-through callback hands it back to `instantiate`
-// untouched.
-export type DiContainerForGlobalInstantiationCallback = DiContainerForInjection | DiContainerForInjection2;
-
-export type GlobalInstantiationCallback = <InjectionInstance, InstantiationParams extends any[]>(
-  di: DiContainerForGlobalInstantiationCallback,
+// A global instantiation callback is told the namespaced id of what is being
+// instantiated and decides when it happens by calling `proceed` exactly once,
+// before it returns. One that keeps `proceed` for later makes the injection
+// throw, and so does the `proceed` called late.
+// An inject is synchronous, so an async callback counts as returning at its
+// first await: it must proceed before it, and cannot wrap the error of the
+// instantiation, which the injection then throws as it is. What it throws
+// after proceeding, before the await or after it, never reaches the
+// injection, and is its own to handle, as is what it does after the await.
+// It never sees the di, the params or the instance, which may be a secret:
+// `proceed` returns nothing, and what the callback returns is not handed on.
+// A callback must not inject from the container it wraps: what that
+// instantiates is wrapped too, so the callback is called again, and for
+// anything not yet instantiated without end.
+export type GlobalInstantiationCallback = (
   id: string,
-  instantiate: (di: DiContainerForGlobalInstantiationCallback, ...params: InstantiationParams) => InjectionInstance,
-  params: InstantiationParams
-) => InjectionInstance;
+  proceed: () => void,
+) => void | Promise<void>;
 
 // ---- Mixins of the di ----
 //

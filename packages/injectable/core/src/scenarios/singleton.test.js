@@ -102,22 +102,37 @@ describe('createContainer.singleton', () => {
     expect(actual1).toBe(actual2);
   });
 
-  it('given a singleton and injected using an instantiation parameter, throws', () => {
-    const singletonInjectable = getInjectable({
-      id: 'some-injectable',
-      instantiate: () => 'irrelevant',
-      lifecycle: lifecycleEnum.singleton,
+  describe('given a singleton', () => {
+    let di;
+    let singletonInjectable;
+
+    beforeEach(() => {
+      singletonInjectable = getInjectable({
+        id: 'some-injectable',
+        instantiate: () => 'irrelevant',
+        lifecycle: lifecycleEnum.singleton,
+      });
+
+      di = createContainer('some-container');
+
+      di.register(singletonInjectable);
     });
 
-    const di = createContainer('some-container');
+    it('when injected using an instantiation parameter, throws', () => {
+      expect(() => {
+        di.inject(singletonInjectable, 'some-instantiation-parameter');
+      }).toThrow(
+        /^Tried to inject singleton "some-injectable" from "some-container", but illegally to singletons, 1 instantiation parameter was provided\.$/,
+      );
+    });
 
-    di.register(singletonInjectable);
-
-    expect(() => {
-      di.inject(singletonInjectable, 'some-instantiation-parameter');
-    }).toThrow(
-      'Tried to inject singleton "some-injectable" from "some-container", but illegally to singletons, instantiationParameters were provided: "some-instantiation-parameter".',
-    );
+    it('when injected using two instantiation parameters, throws telling how many, not what they are, as they may be secrets', () => {
+      expect(() => {
+        di.inject(singletonInjectable, 'some-secret', 'some-other-secret');
+      }).toThrow(
+        /^Tried to inject singleton "some-injectable" from "some-container", but illegally to singletons, 2 instantiation parameters were provided\.$/,
+      );
+    });
   });
 
   describe('given a singleton injected with only undefined args', () => {

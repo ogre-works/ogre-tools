@@ -1,5 +1,6 @@
 import {
   privateInjectFor,
+  isNamePutOnMinimalDi2ByAnother,
   makeNameAMemberOfMinimalDi2,
   namesOfMinimalDi2,
 } from './privateInjectFor';
@@ -36,35 +37,7 @@ import { getApplicableDecoratorsFor } from './getApplicableDecoratorsFor';
 import { injectionTokenResolutionFor } from './injectionTokenResolutionFor';
 import { isCompositeStorage } from './privateInjectFor';
 import { scopeBindingFor } from './scopeBinding';
-
-// Folds the installed global instantiation callbacks into one function with
-// the same shape, each wrapping the next and the last wrapping the real
-// instantiation. First added is outermost.
-//
-// Folded once per add/dispose rather than per instantiation, so the cost on
-// the instantiation path is one call plus the adapter closures the fold needs
-// to carry `instantiate` and `id` inward — and nothing at all while no
-// callback is installed.
-const composeInstantiationCallbacks = callbacks => {
-  if (callbacks.length === 0) {
-    return undefined;
-  }
-
-  if (callbacks.length === 1) {
-    return callbacks[0];
-  }
-
-  return callbacks.reduceRight(
-    (inner, callback) => (di, id, instantiate, params) =>
-      callback(
-        di,
-        id,
-        (innerDi, ...innerParams) =>
-          inner(innerDi, id, instantiate, innerParams),
-        params,
-      ),
-  );
-};
+import { globalInstantiationCallbacksFor } from './globalInstantiationCallbacks';
 
 export default containerId => {
   const injectableSet = new Set();
@@ -87,11 +60,8 @@ export default containerId => {
   const namespacedIdByInjectableMap = new Map();
   const childrenByParentMap = new Map();
 
-  // Global instantiation callbacks, outermost first, and the single composed
-  // function they fold into. `undefined` when none are installed, which is
-  // what lets the instantiation path skip this machinery entirely.
-  let globalInstantiationCallbacks = [];
-  let composedGlobalInstantiationCallback = undefined;
+  const { getGlobalInstantiationCallbacks, addGlobalInstantiationCallback } =
+    globalInstantiationCallbacksFor({ containerId });
 
   const getNamespacedId = getNamespacedIdFor(injectableAndRegistrationContext);
   const getScopedId = getScopedIdFor(injectableAndRegistrationContext);
@@ -188,43 +158,6 @@ export default containerId => {
     return callbacks;
   };
 
-  const getGlobalInstantiationCallback = () =>
-    composedGlobalInstantiationCallback;
-
-  const addGlobalInstantiationCallback = callback => {
-    globalInstantiationCallbacks = [...globalInstantiationCallbacks, callback];
-
-    composedGlobalInstantiationCallback = composeInstantiationCallbacks(
-      globalInstantiationCallbacks,
-    );
-
-    let disposed = false;
-
-    return () => {
-      if (disposed) {
-        return;
-      }
-
-      disposed = true;
-
-      // Remove one occurrence by index: the same function may legitimately be
-      // added twice, and each add owns exactly one disposal.
-      const index = globalInstantiationCallbacks.indexOf(callback);
-
-      if (index === -1) {
-        return;
-      }
-
-      globalInstantiationCallbacks = globalInstantiationCallbacks.filter(
-        (_, i) => i !== index,
-      );
-
-      composedGlobalInstantiationCallback = composeInstantiationCallbacks(
-        globalInstantiationCallbacks,
-      );
-    };
-  };
-
   const getSideEffectsArePrevented = injectable =>
     sideEffectsArePrevented &&
     injectable.causesSideEffects &&
@@ -261,18 +194,30 @@ export default containerId => {
     return toBeCalled(args);
   };
 
-  // What every `di` of an injectable2 of this container is given to keep,
-  // for the getters it shares with the `di`s of every container: the scope
-  // walk, and the members of the mixins this container has registered, by
-  // name. Registering a mixin adds to the latter, which gives its members to
-  // each such `di`, those already made included, and making a `di` costs the
+  // The members of the mixins this container has registered, by name.
+  // Registering a mixin adds to them, which gives its members to each `di` of
+  // an injectable2, those already made included, and making a `di` costs the
   // same however many there are.
   const membersOfMixins = new Map();
   const idOfMixinByNameOfMember = new Map();
   const registeredMixins = new Set();
   const ofContainer = {
-    getScopedId,
-    membersOfMixins,
+    // What every `di` of an injectable2 of this container is given to keep,
+    // for the getters it shares with the `di`s of every container: the scope
+    // walk, and reading the members of the mixins.
+    //
+    // Whoever holds such a `di` can reach this through the key it keeps it
+    // under, so it is frozen and gives only reads: nothing on it changes what
+    // the container does for anyone else, or reaches the `di` of another
+    // party. That keeps what a `di` holds from reaching further, and is no
+    // boundary against what shares the realm with the container, which can
+    // still patch the built-ins it uses, change the definition of an
+    // injectable it imports, or register a decorator for one.
+    forDis: Object.freeze({
+      getScopedId,
+      getMemberOfMixin: name => membersOfMixins.get(name),
+    }),
+
     // The `di` given to a lifecycle for telling the key of an instance, kept
     // for each injectable and each party injecting it.
     disForKeysByInjectable: new WeakMap(),
@@ -295,7 +240,10 @@ export default containerId => {
     getScopedId,
     getApplicableDecorators,
     ofContainer,
-    getGlobalInstantiationCallback,
+    // A getter of its own rather than a member of `ofContainer`, part of which
+    // every `di` of an injectable2 keeps: the callbacks are the container's
+    // alone.
+    getGlobalInstantiationCallbacks,
   });
 
   const nonDecoratedPrivateInject = nonDecoratedPrivateInjectUnknownMeta({
@@ -803,6 +751,12 @@ export default containerId => {
       ) {
         throw new Error(
           `Tried to register mixin "${mixin.id}" in container "${containerId}", but its member "${name}" is already a member of the di.`,
+        );
+      }
+
+      if (isNamePutOnMinimalDi2ByAnother(name)) {
+        throw new Error(
+          `Tried to register mixin "${mixin.id}" in container "${containerId}", but something other than a container has put its member "${name}" on the di of every injectable2.`,
         );
       }
     }

@@ -4237,53 +4237,88 @@ expectType<string[]>(someWideDi.scopedId);
 // Global instantiation callbacks: di.addGlobalInstantiationCallback
 // ======================================================================
 
-const someCallbackTargetInjectable = getInjectable({
-  id: 'some-callback-target',
-  instantiate: () => 42,
-});
+import { GlobalInstantiationCallback } from '.';
 
-const someCallbackTargetInjectable2 = getInjectable2({
-  id: 'some-callback-target-2',
-  instantiate: () => () => 42,
-});
-
-di.register(someCallbackTargetInjectable, someCallbackTargetInjectable2);
-
-// A pass-through callback type-checks, and adding one returns a disposer.
+// A callback is told the id and decides when to proceed, and adding one
+// returns a disposer.
 expectType<() => void>(
-  di.addGlobalInstantiationCallback((callbackDi, id, instantiate, params) => {
+  di.addGlobalInstantiationCallback((id, proceed) => {
     expectType<string>(id);
-
-    return instantiate(callbackDi, ...params);
+    expectType<void>(proceed());
   }),
 );
 
 // The motivating case: wrapping a thrown error with the injectable's id.
-di.addGlobalInstantiationCallback((callbackDi, id, instantiate, params) => {
+di.addGlobalInstantiationCallback((id, proceed) => {
   try {
-    return instantiate(callbackDi, ...params);
+    proceed();
   } catch (error) {
     throw new Error(`while instantiating "${id}"`);
   }
 });
 
-// The di is whichever shape the injectable being instantiated expects, so it
-// must be narrowed before use rather than assumed to be v1-shaped.
-di.addGlobalInstantiationCallback((callbackDi, id, instantiate, params) => {
-  expectError(callbackDi.inject(someCallbackTargetInjectable));
+// A callback can be declared as one of its own, and its proceed takes nothing:
+// nothing can be handed in to replace the instance.
+const someGlobalInstantiationCallback: GlobalInstantiationCallback = (
+  id,
+  proceed,
+) => {
+  expectType<() => void>(proceed);
 
-  if ('scopedId' in callbackDi) {
-    expectType<() => number>(callbackDi.inject(someCallbackTargetInjectable2));
-  }
+  proceed();
+};
 
-  return instantiate(callbackDi, ...params);
+di.addGlobalInstantiationCallback(someGlobalInstantiationCallback);
+
+// A callback can be async, proceeding before its first await.
+di.addGlobalInstantiationCallback(async (id, proceed) => {
+  proceed();
+
+  await Promise.resolve(id);
 });
+
+// What a callback returns is not handed on, so one returning anything but the
+// promise of an async callback is refused: it could only be mistaken for a
+// replacement of the instance.
+expectError(
+  di.addGlobalInstantiationCallback((id, proceed) => {
+    proceed();
+
+    return 'some-replacement';
+  }),
+);
+
+// A callback is told nothing more than the id and proceed: neither the di nor
+// the params, nor anything else.
+expectError(
+  di.addGlobalInstantiationCallback(
+    (id: string, proceed: () => void, third: unknown) => proceed(),
+  ),
+);
 
 // The callback is added on the container, not on the di handed to an instantiate.
 getInjectable({
   id: 'some-non-adder',
   instantiate: instantiateDi => {
-    expectError(instantiateDi.addGlobalInstantiationCallback(() => undefined));
+    expectError(
+      instantiateDi.addGlobalInstantiationCallback(
+        (id: string, proceed: () => void) => proceed(),
+      ),
+    );
+
+    return 'irrelevant';
+  },
+});
+
+// Nor on the di handed to the instantiate of an injectable2.
+getInjectable2({
+  id: 'some-non-adder-2',
+  instantiate: instantiateDi => () => {
+    expectError(
+      instantiateDi.addGlobalInstantiationCallback(
+        (id: string, proceed: () => void) => proceed(),
+      ),
+    );
 
     return 'irrelevant';
   },

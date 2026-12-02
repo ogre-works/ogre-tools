@@ -261,4 +261,50 @@ describe('injection with meta data', () => {
       meta: { id: 'some-injectable' },
     });
   });
+
+  describe('given an injectable registered in a scope has been overridden', () => {
+    let di;
+    let someInjectable;
+
+    beforeEach(() => {
+      const registerInScopeInjectable = getInjectable({
+        id: 'some-scope',
+
+        instantiate: di => injectable => {
+          di.register(injectable);
+        },
+
+        scope: true,
+      });
+
+      someInjectable = getInjectable({
+        id: 'some-injectable',
+        instantiate: () => 'some-instance',
+      });
+
+      di = createContainer('irrelevant');
+
+      di.register(registerInScopeInjectable);
+
+      const registerInScope = di.inject(registerInScopeInjectable);
+
+      registerInScope(someInjectable);
+
+      di.override(someInjectable, () => 'some-override');
+    });
+
+    it('when injecting it with meta, tells the namespaced id of what the override stands in for', () => {
+      expect(di.injectWithMeta(someInjectable).meta).toEqual({
+        id: 'some-scope:some-injectable',
+      });
+    });
+
+    it('given it has been injected, when injecting it with meta again, tells the namespaced id of what the override stands in for', () => {
+      di.inject(someInjectable);
+
+      expect(di.injectWithMeta(someInjectable).meta).toEqual({
+        id: 'some-scope:some-injectable',
+      });
+    });
+  });
 });

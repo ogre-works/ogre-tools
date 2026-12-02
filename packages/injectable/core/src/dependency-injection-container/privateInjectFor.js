@@ -6,6 +6,7 @@ import { instantiationDecoratorToken } from './tokens';
 import { CompositeMap } from '../composite-map/composite-map';
 import { LruCompositeMap } from '../composite-map/lru-composite-map';
 import flow from './fastFlow';
+import { instantiateUnderGlobalInstantiationCallbacks } from './globalInstantiationCallbacks';
 
 // Pre-allocated key for singleton instance lookup — avoids array creation per inject()
 const singletonCompositeKey = [storedInstanceKey];
@@ -34,7 +35,7 @@ export const privateInjectFor =
     getScopedId,
     getApplicableDecorators,
     ofContainer,
-    getGlobalInstantiationCallback,
+    getGlobalInstantiationCallbacks,
   }) =>
   ({ withMeta }) =>
   ({ alias, instantiationParameters, injectingInjectable }) => {
@@ -129,7 +130,7 @@ export const privateInjectFor =
 
         return {
           instance: existingInstance,
-          meta: { id: namespacedIdByInjectableMap.get(injectable) },
+          meta: { id: namespacedIdByInjectableMap.get(originalInjectable) },
         };
       }
     }
@@ -146,7 +147,7 @@ export const privateInjectFor =
       getApplicableDecorators,
       checkForNonMaybeCardinality,
       ofContainer,
-      getGlobalInstantiationCallback(),
+      getGlobalInstantiationCallbacks(),
     );
 
     if (!withMeta) {
@@ -155,7 +156,7 @@ export const privateInjectFor =
 
     return {
       instance,
-      meta: { id: namespacedIdByInjectableMap.get(injectable) },
+      meta: { id: namespacedIdByInjectableMap.get(originalInjectable) },
     };
   };
 
@@ -228,7 +229,7 @@ const createMinimalDi = (
     // anything being done here for each instantiation.
     return new MinimalDi2(
       di,
-      ofContainer,
+      ofContainer.forDis,
       register,
       deregister,
       sourceNamespace,
@@ -302,7 +303,70 @@ const instantiate = (
   instantiationParameters,
   getApplicableDecorators,
   namespacedIdByInjectableMap,
-  globalInstantiationCallback,
+  globalInstantiationCallbacks,
+) => {
+  // No global callbacks installed — the dominant case. Call straight through,
+  // keeping the path free of the closures and the namespaced-id lookup the
+  // callbacks need.
+  if (!globalInstantiationCallbacks) {
+    return instantiateDecorated(
+      injectableToBeInstantiated,
+      minimalDi,
+      instantiationParameters,
+      getApplicableDecorators,
+    );
+  }
+
+  return instantiateUnderCallbacks(
+    injectableToBeInstantiated,
+    minimalDi,
+    instantiationParameters,
+    getApplicableDecorators,
+    namespacedIdByInjectableMap,
+    globalInstantiationCallbacks,
+  );
+};
+
+// A function of its own, apart from `instantiate`: the closure below captures
+// the parameters, and a function holding such a closure allocates a context
+// for them on every call, whether the closure is created or not. Left in
+// `instantiate`, that cost every instantiation ~6% with no callback installed.
+const instantiateUnderCallbacks = (
+  injectableToBeInstantiated,
+  minimalDi,
+  instantiationParameters,
+  getApplicableDecorators,
+  namespacedIdByInjectableMap,
+  globalInstantiationCallbacks,
+) =>
+  instantiateUnderGlobalInstantiationCallbacks(
+    globalInstantiationCallbacks,
+    // Memoized at registration, rather than walking the registration tree per
+    // instantiation. Keyed on what an imperative override stands in for, as
+    // the decorators are: the override is a stand-in that was never
+    // registered and so has no entry of its own, and should report the
+    // identity it stands in for.
+    namespacedIdByInjectableMap.get(
+      injectableToBeInstantiated.overriddenInjectable ||
+        injectableToBeInstantiated,
+    ),
+    // The decorators are resolved within the callbacks too: instantiating them
+    // is part of instantiating this injectable, so what goes wrong there is
+    // told with its id.
+    () =>
+      instantiateDecorated(
+        injectableToBeInstantiated,
+        minimalDi,
+        instantiationParameters,
+        getApplicableDecorators,
+      ),
+  );
+
+const instantiateDecorated = (
+  injectableToBeInstantiated,
+  minimalDi,
+  instantiationParameters,
+  getApplicableDecorators,
 ) => {
   // Decorators always look up against the original injectable so that an
   // imperative override (di.override / di.earlyOverride) is wrapped by any
@@ -323,38 +387,22 @@ const instantiate = (
       ? injectableToBeInstantiated.instantiate
       : flow(...decorators)(injectableToBeInstantiated.instantiate);
 
-  const isV2 = injectableToBeInstantiated.aliasType === injectableSymbol2;
-
-  // No global callback installed — the dominant case. Call straight through,
-  // keeping the path free of the adapter closure, the rest-args array and the
-  // namespaced-id lookup the callback needs.
-  if (!globalInstantiationCallback) {
-    // New-style injectable2: curried (di) => (...params) => instance
-    if (isV2) {
-      return decorated(minimalDi)(...instantiationParameters);
-    }
-
-    // Old-style: (di, ...params) => instance
-    return decorated(minimalDi, ...instantiationParameters);
+  // New-style injectable2: curried (di) => (...params) => instance
+  if (injectableToBeInstantiated.aliasType === injectableSymbol2) {
+    return decorated(minimalDi)(...instantiationParameters);
   }
 
-  // Both shapes are handed to the callback as (di, ...params) => instance, so
-  // a callback never has to care which it is wrapping.
-  const toBeInstantiated = isV2
-    ? (di, ...args) => decorated(di)(...args)
-    : decorated;
-
-  // Memoized at registration, rather than walking the registration tree per
-  // instantiation. Keyed on `target` for the same reason the decorators are:
-  // an imperative override is a stand-in that was never registered and so has
-  // no entry of its own, and should report the identity it stands in for.
-  return globalInstantiationCallback(
-    minimalDi,
-    namespacedIdByInjectableMap.get(target),
-    toBeInstantiated,
-    instantiationParameters,
-  );
+  // Old-style: (di, ...params) => instance
+  return decorated(minimalDi, ...instantiationParameters);
 };
+
+// How many parameters there were, for an error: not what they were, as an
+// error is seen by whatever it passes through, global instantiation
+// callbacks included, and a parameter may be a secret.
+const describeNumberOfParameters = numberOfParameters =>
+  numberOfParameters === 1
+    ? '1 instantiation parameter was'
+    : `${numberOfParameters} instantiation parameters were`;
 
 const ensureInstanceMap = (instancesByInjectableMap, key) => {
   let instanceMap = instancesByInjectableMap.get(key);
@@ -379,7 +427,7 @@ const getInstance = (
   getApplicableDecorators,
   checkForNonMaybeCardinality,
   ofContainer,
-  globalInstantiationCallback,
+  globalInstantiationCallbacks,
 ) => {
   const cacheKey =
     injectableToBeInstantiated.overriddenInjectable ||
@@ -396,7 +444,9 @@ const getInstance = (
           injectableToBeInstantiated,
         )}" from "${getNamespacedId(
           injectingInjectable,
-        )}", but illegally to singletons, instantiationParameters were provided: "${instantiationParameters}".`,
+        )}", but illegally to singletons, ${describeNumberOfParameters(
+          instantiationParameters.length,
+        )} provided.`,
       );
     }
 
@@ -417,7 +467,7 @@ const getInstance = (
       instantiationParameters,
       getApplicableDecorators,
       namespacedIdByInjectableMap,
-      globalInstantiationCallback,
+      globalInstantiationCallbacks,
     );
 
     // Singletons store the instance directly in the map — no per-injectable
@@ -446,7 +496,7 @@ const getInstance = (
       instantiationParameters,
       getApplicableDecorators,
       namespacedIdByInjectableMap,
-      globalInstantiationCallback,
+      globalInstantiationCallbacks,
     );
   }
 
@@ -481,7 +531,7 @@ const getInstance = (
         instantiationParameters,
         getApplicableDecorators,
         namespacedIdByInjectableMap,
-        globalInstantiationCallback,
+        globalInstantiationCallbacks,
       );
 
       instancesByInjectableMap.set(cacheKey, newInstance);
@@ -598,7 +648,7 @@ const getInstance = (
     instantiationParameters,
     getApplicableDecorators,
     namespacedIdByInjectableMap,
-    globalInstantiationCallback,
+    globalInstantiationCallbacks,
   );
 
   if (instanceCompositeKey[0] !== nonStoredInstanceKey) {
@@ -657,7 +707,7 @@ export const namesOfMinimalDi2 = new Set([
 // allocate extra closures per minimalDi just to forward.
 export function MinimalDi2(
   di,
-  ofContainer,
+  ofContainerForDis,
   register,
   deregister,
   sourceNamespace,
@@ -686,7 +736,7 @@ export function MinimalDi2(
   // on the prototype below.
   this.id = injectableToBeInstantiated.id;
   this[registeredInjectableKey] = registeredInjectable;
-  this[ofContainerKey] = ofContainer;
+  this[ofContainerKey] = ofContainerForDis;
 
   this.inject =
     alias =>
@@ -776,15 +826,30 @@ MinimalDi2.prototype = prototypeOfMinimalDi2;
 // acts as the party whose `di` that is, and can be taken off the `di` and
 // called later, as its other members can.
 export const makeNameAMemberOfMinimalDi2 = name => {
-  if (Object.prototype.hasOwnProperty.call(prototypeOfMinimalDi2, name)) {
+  if (namesMadeMembersOfMinimalDi2.has(name)) {
     return;
   }
 
   Object.defineProperty(prototypeOfMinimalDi2, name, {
     get() {
-      const member = this[ofContainerKey].membersOfMixins.get(name);
+      const member = this[ofContainerKey].getMemberOfMixin(name);
 
       return member === undefined ? undefined : member(this);
     },
   });
+
+  namesMadeMembersOfMinimalDi2.add(name);
 };
+
+// The names made members above, to tell them from a name put on the
+// prototype by something else: whoever holds a `di` can reach the prototype,
+// and a getter put there is called with the `di` of whoever reads it.
+const namesMadeMembersOfMinimalDi2 = new Set();
+
+// Whether a name is on the prototype every `di` of an injectable2 shares, put
+// there by something other than a container. Making it a member then would
+// keep what was put there, handing the `di` of each reader to it.
+export const isNamePutOnMinimalDi2ByAnother = name =>
+  Object.prototype.hasOwnProperty.call(prototypeOfMinimalDi2, name) &&
+  !namesMadeMembersOfMinimalDi2.has(name) &&
+  !namesOfMinimalDi2.has(name);
