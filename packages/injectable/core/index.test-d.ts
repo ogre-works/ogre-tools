@@ -4277,6 +4277,17 @@ di.addGlobalInstantiationCallback(async (id, proceed) => {
   await Promise.resolve(id);
 });
 
+// What a callback returns is not handed on, so one returning anything but the
+// promise of an async callback is refused: it could only be mistaken for a
+// replacement of the instance.
+expectError(
+  di.addGlobalInstantiationCallback((id, proceed) => {
+    proceed();
+
+    return 'some-replacement';
+  }),
+);
+
 // A callback is told nothing more than the id and proceed: neither the di nor
 // the params, nor anything else.
 expectError(
