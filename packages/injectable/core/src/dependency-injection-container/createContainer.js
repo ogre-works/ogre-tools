@@ -193,18 +193,27 @@ export default containerId => {
     return toBeCalled(args);
   };
 
-  // What every `di` of an injectable2 of this container is given to keep,
-  // for the getters it shares with the `di`s of every container: the scope
-  // walk, and the members of the mixins this container has registered, by
-  // name. Registering a mixin adds to the latter, which gives its members to
-  // each such `di`, those already made included, and making a `di` costs the
+  // The members of the mixins this container has registered, by name.
+  // Registering a mixin adds to them, which gives its members to each `di` of
+  // an injectable2, those already made included, and making a `di` costs the
   // same however many there are.
   const membersOfMixins = new Map();
   const idOfMixinByNameOfMember = new Map();
   const registeredMixins = new Set();
   const ofContainer = {
-    getScopedId,
-    membersOfMixins,
+    // What every `di` of an injectable2 of this container is given to keep,
+    // for the getters it shares with the `di`s of every container: the scope
+    // walk, and reading the members of the mixins.
+    //
+    // Whoever holds such a `di` can reach this through the key it keeps it
+    // under, so it is frozen and gives only reads: nothing on it can change
+    // what the container does for anyone else, nor reach the `di` of another
+    // party.
+    forDis: Object.freeze({
+      getScopedId,
+      getMemberOfMixin: name => membersOfMixins.get(name),
+    }),
+
     // The `di` given to a lifecycle for telling the key of an instance, kept
     // for each injectable and each party injecting it.
     disForKeysByInjectable: new WeakMap(),
@@ -227,9 +236,9 @@ export default containerId => {
     getScopedId,
     getApplicableDecorators,
     ofContainer,
-    // A getter of its own rather than a member of `ofContainer`: what is on
-    // `ofContainer` can be reached from the `di` of any injectable2, through
-    // the key it keeps it under, and the callbacks are the container's alone.
+    // A getter of its own rather than a member of `ofContainer`, part of which
+    // every `di` of an injectable2 keeps: the callbacks are the container's
+    // alone.
     getGlobalInstantiationCallbacks,
   });
 

@@ -229,7 +229,7 @@ const createMinimalDi = (
     // anything being done here for each instantiation.
     return new MinimalDi2(
       di,
-      ofContainer,
+      ofContainer.forDis,
       register,
       deregister,
       sourceNamespace,
@@ -707,7 +707,7 @@ export const namesOfMinimalDi2 = new Set([
 // allocate extra closures per minimalDi just to forward.
 export function MinimalDi2(
   di,
-  ofContainer,
+  ofContainerForDis,
   register,
   deregister,
   sourceNamespace,
@@ -736,7 +736,7 @@ export function MinimalDi2(
   // on the prototype below.
   this.id = injectableToBeInstantiated.id;
   this[registeredInjectableKey] = registeredInjectable;
-  this[ofContainerKey] = ofContainer;
+  this[ofContainerKey] = ofContainerForDis;
 
   this.inject =
     alias =>
@@ -832,7 +832,7 @@ export const makeNameAMemberOfMinimalDi2 = name => {
 
   Object.defineProperty(prototypeOfMinimalDi2, name, {
     get() {
-      const member = this[ofContainerKey].membersOfMixins.get(name);
+      const member = this[ofContainerKey].getMemberOfMixin(name);
 
       return member === undefined ? undefined : member(this);
     },
