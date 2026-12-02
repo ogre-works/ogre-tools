@@ -870,6 +870,175 @@ describe('global-instantiation-callback', () => {
     });
   });
 
+  describe('given a callback that proceeds twice, catching the error of the second', () => {
+    beforeEach(() => {
+      di.addGlobalInstantiationCallback((id, proceed) => {
+        proceed();
+
+        try {
+          proceed();
+        } catch (error) {
+          // caught
+        }
+      });
+    });
+
+    describe('when injecting', () => {
+      let instantiateMock;
+      let error;
+
+      beforeEach(() => {
+        instantiateMock = jest.fn(() => 10);
+
+        const someInjectable = getInjectable({
+          id: 'some-id',
+          instantiate: instantiateMock,
+        });
+
+        di.register(someInjectable);
+
+        error = errorOf(() => di.inject(someInjectable));
+      });
+
+      it('still throws that it proceeded more than once', () => {
+        expect(error?.message).toBe(
+          'Tried to proceed with the instantiation of "some-id" more than once.',
+        );
+      });
+
+      it('instantiates only once', () => {
+        expect(instantiateMock).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
+  describe('given two callbacks, the outer one proceeding twice', () => {
+    let innerCallbackSpy;
+
+    beforeEach(() => {
+      innerCallbackSpy = jest.fn((id, proceed) => proceed());
+
+      di.addGlobalInstantiationCallback((id, proceed) => {
+        proceed();
+        proceed();
+      });
+
+      di.addGlobalInstantiationCallback(innerCallbackSpy);
+    });
+
+    describe('when injecting', () => {
+      let error;
+
+      beforeEach(() => {
+        const someInjectable = getInjectable({
+          id: 'some-id',
+          instantiate: () => 10,
+        });
+
+        di.register(someInjectable);
+
+        error = errorOf(() => di.inject(someInjectable));
+      });
+
+      it('throws that it proceeded more than once', () => {
+        expect(error?.message).toBe(
+          'Tried to proceed with the instantiation of "some-id" more than once.',
+        );
+      });
+
+      it('calls the inner callback only once', () => {
+        expect(innerCallbackSpy).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
+  describe('given two callbacks, the outer one keeping proceed without calling it, and an injection that has failed under them', () => {
+    let keptProceed;
+    let innerCallbackSpy;
+
+    beforeEach(() => {
+      innerCallbackSpy = jest.fn((id, proceed) => proceed());
+
+      di.addGlobalInstantiationCallback((id, proceed) => {
+        keptProceed = proceed;
+      });
+
+      di.addGlobalInstantiationCallback(innerCallbackSpy);
+
+      const someInjectable = getInjectable({
+        id: 'some-id',
+        instantiate: () => 10,
+      });
+
+      di.register(someInjectable);
+
+      errorOf(() => di.inject(someInjectable));
+    });
+
+    describe('when proceeding later', () => {
+      let error;
+
+      beforeEach(() => {
+        error = errorOf(keptProceed);
+      });
+
+      it('throws that the outer callback had already returned', () => {
+        expect(error?.message).toBe(
+          'Tried to proceed with the instantiation of "some-id" after its global instantiation callback had returned.',
+        );
+      });
+
+      it('does not call the inner callback', () => {
+        expect(innerCallbackSpy).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('given two callbacks, the outer one swallowing an error and the inner one throwing before proceeding', () => {
+    let someError;
+
+    beforeEach(() => {
+      someError = new Error('some-error');
+
+      di.addGlobalInstantiationCallback((id, proceed) => {
+        try {
+          proceed();
+        } catch (error) {
+          // swallowed
+        }
+      });
+
+      di.addGlobalInstantiationCallback(() => {
+        throw someError;
+      });
+    });
+
+    describe('when injecting', () => {
+      let error;
+
+      beforeEach(() => {
+        const someInjectable = getInjectable({
+          id: 'some-id',
+          instantiate: () => 10,
+        });
+
+        di.register(someInjectable);
+
+        error = errorOf(() => di.inject(someInjectable));
+      });
+
+      it('throws that a callback swallowed the error', () => {
+        expect(error?.message).toBe(
+          'A global instantiation callback swallowed the error of instantiating "some-id".',
+        );
+      });
+
+      it('throws with the error of the inner callback as the cause', () => {
+        expect(error?.cause).toBe(someError);
+      });
+    });
+  });
+
   describe('given a callback trying to get hold of the instance', () => {
     let proceedResults;
 

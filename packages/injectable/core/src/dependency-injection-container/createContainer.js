@@ -59,7 +59,7 @@ export default containerId => {
   const namespacedIdByInjectableMap = new Map();
   const childrenByParentMap = new Map();
 
-  const { getGlobalInstantiationCallback, addGlobalInstantiationCallback } =
+  const { getGlobalInstantiationCallbacks, addGlobalInstantiationCallback } =
     globalInstantiationCallbacksFor({ containerId });
 
   const getNamespacedId = getNamespacedIdFor(injectableAndRegistrationContext);
@@ -230,7 +230,7 @@ export default containerId => {
     // A getter of its own rather than a member of `ofContainer`: what is on
     // `ofContainer` can be reached from the `di` of any injectable2, through
     // the key it keeps it under, and the callbacks are the container's alone.
-    getGlobalInstantiationCallback,
+    getGlobalInstantiationCallbacks,
   });
 
   const nonDecoratedPrivateInject = nonDecoratedPrivateInjectUnknownMeta({

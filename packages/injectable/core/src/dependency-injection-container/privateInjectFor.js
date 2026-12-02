@@ -6,7 +6,7 @@ import { instantiationDecoratorToken } from './tokens';
 import { CompositeMap } from '../composite-map/composite-map';
 import { LruCompositeMap } from '../composite-map/lru-composite-map';
 import flow from './fastFlow';
-import { instantiateUnderGlobalInstantiationCallback } from './globalInstantiationCallbacks';
+import { instantiateUnderGlobalInstantiationCallbacks } from './globalInstantiationCallbacks';
 
 // Pre-allocated key for singleton instance lookup — avoids array creation per inject()
 const singletonCompositeKey = [storedInstanceKey];
@@ -35,7 +35,7 @@ export const privateInjectFor =
     getScopedId,
     getApplicableDecorators,
     ofContainer,
-    getGlobalInstantiationCallback,
+    getGlobalInstantiationCallbacks,
   }) =>
   ({ withMeta }) =>
   ({ alias, instantiationParameters, injectingInjectable }) => {
@@ -147,7 +147,7 @@ export const privateInjectFor =
       getApplicableDecorators,
       checkForNonMaybeCardinality,
       ofContainer,
-      getGlobalInstantiationCallback(),
+      getGlobalInstantiationCallbacks(),
     );
 
     if (!withMeta) {
@@ -303,12 +303,12 @@ const instantiate = (
   instantiationParameters,
   getApplicableDecorators,
   namespacedIdByInjectableMap,
-  globalInstantiationCallback,
+  globalInstantiationCallbacks,
 ) => {
-  // No global callback installed — the dominant case. Call straight through,
-  // keeping the path free of the adapter closure and the namespaced-id lookup
-  // the callback needs.
-  if (!globalInstantiationCallback) {
+  // No global callbacks installed — the dominant case. Call straight through,
+  // keeping the path free of the closures and the namespaced-id lookup the
+  // callbacks need.
+  if (!globalInstantiationCallbacks) {
     return instantiateDecorated(
       injectableToBeInstantiated,
       minimalDi,
@@ -317,13 +317,13 @@ const instantiate = (
     );
   }
 
-  return instantiateUnderCallback(
+  return instantiateUnderCallbacks(
     injectableToBeInstantiated,
     minimalDi,
     instantiationParameters,
     getApplicableDecorators,
     namespacedIdByInjectableMap,
-    globalInstantiationCallback,
+    globalInstantiationCallbacks,
   );
 };
 
@@ -331,16 +331,16 @@ const instantiate = (
 // the parameters, and a function holding such a closure allocates a context
 // for them on every call, whether the closure is created or not. Left in
 // `instantiate`, that cost every instantiation ~6% with no callback installed.
-const instantiateUnderCallback = (
+const instantiateUnderCallbacks = (
   injectableToBeInstantiated,
   minimalDi,
   instantiationParameters,
   getApplicableDecorators,
   namespacedIdByInjectableMap,
-  globalInstantiationCallback,
+  globalInstantiationCallbacks,
 ) =>
-  instantiateUnderGlobalInstantiationCallback(
-    globalInstantiationCallback,
+  instantiateUnderGlobalInstantiationCallbacks(
+    globalInstantiationCallbacks,
     // Memoized at registration, rather than walking the registration tree per
     // instantiation. Keyed on what an imperative override stands in for, as
     // the decorators are: the override is a stand-in that was never
@@ -350,7 +350,7 @@ const instantiateUnderCallback = (
       injectableToBeInstantiated.overriddenInjectable ||
         injectableToBeInstantiated,
     ),
-    // The decorators are resolved within the callback too: instantiating them
+    // The decorators are resolved within the callbacks too: instantiating them
     // is part of instantiating this injectable, so what goes wrong there is
     // told with its id.
     () =>
@@ -419,7 +419,7 @@ const getInstance = (
   getApplicableDecorators,
   checkForNonMaybeCardinality,
   ofContainer,
-  globalInstantiationCallback,
+  globalInstantiationCallbacks,
 ) => {
   const cacheKey =
     injectableToBeInstantiated.overriddenInjectable ||
@@ -457,7 +457,7 @@ const getInstance = (
       instantiationParameters,
       getApplicableDecorators,
       namespacedIdByInjectableMap,
-      globalInstantiationCallback,
+      globalInstantiationCallbacks,
     );
 
     // Singletons store the instance directly in the map — no per-injectable
@@ -486,7 +486,7 @@ const getInstance = (
       instantiationParameters,
       getApplicableDecorators,
       namespacedIdByInjectableMap,
-      globalInstantiationCallback,
+      globalInstantiationCallbacks,
     );
   }
 
@@ -521,7 +521,7 @@ const getInstance = (
         instantiationParameters,
         getApplicableDecorators,
         namespacedIdByInjectableMap,
-        globalInstantiationCallback,
+        globalInstantiationCallbacks,
       );
 
       instancesByInjectableMap.set(cacheKey, newInstance);
@@ -638,7 +638,7 @@ const getInstance = (
     instantiationParameters,
     getApplicableDecorators,
     namespacedIdByInjectableMap,
-    globalInstantiationCallback,
+    globalInstantiationCallbacks,
   );
 
   if (instanceCompositeKey[0] !== nonStoredInstanceKey) {

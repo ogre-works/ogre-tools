@@ -2,53 +2,28 @@
 // wrap every instantiation in it, told only the namespaced id of what is
 // instantiated and deciding when that happens by calling `proceed`.
 
-// Folds the installed global instantiation callbacks into one function with
-// the same shape, each wrapping the next and the last wrapping the real
-// instantiation. First added is outermost.
-//
-// Folded once per add/dispose rather than per instantiation, so the cost on
-// the instantiation path is one call plus the adapter closures the fold needs
-// to carry `proceed` inward — and nothing at all while no callback is
-// installed.
-const composeInstantiationCallbacks = callbacks => {
-  if (callbacks.length === 0) {
-    return undefined;
-  }
-
-  if (callbacks.length === 1) {
-    return callbacks[0];
-  }
-
-  return callbacks.reduceRight(
-    // A block body, so that what an inner callback returns never reaches the
-    // outer one through proceed.
-    (inner, callback) => (id, proceed) =>
-      callback(id, () => {
-        inner(id, proceed);
-      }),
-  );
-};
-
 export const globalInstantiationCallbacksFor = ({ containerId }) => {
-  // Global instantiation callbacks, outermost first, and the single composed
-  // function they fold into. `undefined` when none are installed, which is
-  // what lets the instantiation path skip this machinery entirely.
+  // The callbacks, outermost first, in an array replaced rather than changed,
+  // so that an instantiation keeps to the callbacks there were when it began.
+  // `undefined` when none are installed, which is what lets the instantiation
+  // path skip this machinery entirely.
   //
   // Each add gets an entry of its own, so that its disposer removes exactly
   // that add even when the same function has been added more than once.
   let entries = [];
-  let composed = undefined;
+  let callbacks = undefined;
 
   const setEntries = newEntries => {
     entries = newEntries;
 
-    composed = composeInstantiationCallbacks(
-      newEntries.map(entry => entry.callback),
-    );
+    callbacks =
+      newEntries.length === 0
+        ? undefined
+        : newEntries.map(entry => entry.callback);
   };
 
   return {
-    getGlobalInstantiationCallback: () => composed,
+    getGlobalInstantiationCallbacks: () => callbacks,
 
     addGlobalInstantiationCallback: callback => {
       // Refused here, where it was given: added as it is, it would do nothing
@@ -74,28 +49,52 @@ export const globalInstantiationCallbacksFor = ({ containerId }) => {
   };
 };
 
-// Runs an instantiation under the composed global instantiation callback.
+// Runs an instantiation under the global instantiation callbacks, the first
+// added outermost, each proceeding with the next and the last with the
+// instantiation itself.
+//
+// Each callback has a proceed of its own, guarded alike: what an outer callback
+// proceeds with is the callbacks within it, which must run once, and within it,
+// as surely as the instantiation itself.
+export const instantiateUnderGlobalInstantiationCallbacks = (
+  callbacks,
+  id,
+  instantiate,
+) => instantiateUnderCallbacksFrom(callbacks, 0, id, instantiate);
+
+const instantiateUnderCallbacksFrom = (callbacks, index, id, instantiate) =>
+  instantiateUnderCallback(
+    callbacks[index],
+    id,
+    index === callbacks.length - 1
+      ? instantiate
+      : () =>
+          instantiateUnderCallbacksFrom(callbacks, index + 1, id, instantiate),
+  );
+
+// Runs an instantiation under one global instantiation callback.
 //
 // The callback only gets to say when the instantiation happens. The di, the
 // params and the instance stay here: an instance may well be a secret, and a
 // callback that cannot see one cannot leak or replace it either.
-export const instantiateUnderGlobalInstantiationCallback = (
-  globalInstantiationCallback,
-  id,
-  instantiate,
-) => {
+const instantiateUnderCallback = (callback, id, instantiate) => {
   let instance;
   let proceeded = false;
   let instantiated = false;
   let returned = false;
   let failed = false;
   let failure;
+  let refusal;
 
   const proceed = () => {
     if (proceeded) {
-      throw new Error(
+      // Kept as well as thrown: a callback catching it would otherwise have
+      // the inject go on as if it had proceeded only once.
+      refusal = new Error(
         `Tried to proceed with the instantiation of "${id}" more than once.`,
       );
+
+      throw refusal;
     }
 
     // A proceed kept past its callback would instantiate outside any inject:
@@ -121,7 +120,7 @@ export const instantiateUnderGlobalInstantiationCallback = (
   };
 
   try {
-    globalInstantiationCallback(id, proceed);
+    callback(id, proceed);
   } finally {
     returned = true;
   }
@@ -131,6 +130,10 @@ export const instantiateUnderGlobalInstantiationCallback = (
       `A global instantiation callback swallowed the error of instantiating "${id}".`,
       { cause: failure },
     );
+  }
+
+  if (refusal) {
+    throw refusal;
   }
 
   if (!instantiated) {
