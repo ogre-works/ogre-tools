@@ -261,4 +261,37 @@ describe('injection with meta data', () => {
       meta: { id: 'some-injectable' },
     });
   });
+
+  it('given an overridden injectable, when injecting it with meta, tells the id of what the override stands in for', () => {
+    const someInjectable = getInjectable({
+      id: 'some-injectable',
+      instantiate: () => 'some-instance',
+    });
+
+    const di = createContainer('irrelevant');
+
+    di.register(someInjectable);
+    di.override(someInjectable, () => 'some-override');
+
+    expect(di.injectWithMeta(someInjectable).meta).toEqual({
+      id: 'some-injectable',
+    });
+  });
+
+  it('given an overridden injectable has been injected, when injecting it with meta again, tells the id of what the override stands in for', () => {
+    const someInjectable = getInjectable({
+      id: 'some-injectable',
+      instantiate: () => 'some-instance',
+    });
+
+    const di = createContainer('irrelevant');
+
+    di.register(someInjectable);
+    di.override(someInjectable, () => 'some-override');
+    di.inject(someInjectable);
+
+    expect(di.injectWithMeta(someInjectable).meta).toEqual({
+      id: 'some-injectable',
+    });
+  });
 });

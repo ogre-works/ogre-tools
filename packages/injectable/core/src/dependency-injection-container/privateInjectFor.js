@@ -130,7 +130,7 @@ export const privateInjectFor =
 
         return {
           instance: existingInstance,
-          meta: { id: namespacedIdByInjectableMap.get(injectable) },
+          meta: { id: namespacedIdByInjectableMap.get(originalInjectable) },
         };
       }
     }
@@ -156,7 +156,7 @@ export const privateInjectFor =
 
     return {
       instance,
-      meta: { id: namespacedIdByInjectableMap.get(injectable) },
+      meta: { id: namespacedIdByInjectableMap.get(originalInjectable) },
     };
   };
 
