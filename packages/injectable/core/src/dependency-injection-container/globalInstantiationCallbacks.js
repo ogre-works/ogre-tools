@@ -119,13 +119,35 @@ const instantiateUnderCallback = (callback, id, instantiate) => {
     instantiated = true;
   };
 
+  let returnValue;
+
   try {
-    callback(id, proceed);
+    returnValue = callback(id, proceed);
   } finally {
     returned = true;
   }
 
+  // What the callback returns is never handed on: it is looked at only to
+  // tell an async callback. An inject is synchronous, so such a callback
+  // counts as having returned at its first await, and what it does after that
+  // is its own.
+  const isAsync = isThenable(returnValue);
+
+  if (isAsync && (failed || refusal || !instantiated)) {
+    // The inject throws for the callback here, and its promise could only
+    // reject with the same: handled, so that it is not told again as an
+    // unhandled rejection, which ends a process.
+    returnValue.then(undefined, () => {});
+  }
+
   if (failed) {
+    // An async callback could not have rethrown the error of the
+    // instantiation, wrapped or not, other than as a rejection of its
+    // promise: the inject throws it as it is.
+    if (isAsync) {
+      throw failure;
+    }
+
     throw new Error(
       `A global instantiation callback swallowed the error of instantiating "${id}".`,
       { cause: failure },
@@ -138,9 +160,16 @@ const instantiateUnderCallback = (callback, id, instantiate) => {
 
   if (!instantiated) {
     throw new Error(
-      `A global instantiation callback returned without "${id}" having been instantiated.`,
+      isAsync
+        ? `A global instantiation callback returned a promise without "${id}" having been instantiated: an inject is synchronous, so a callback must proceed before its first await.`
+        : `A global instantiation callback returned without "${id}" having been instantiated.`,
     );
   }
 
   return instance;
 };
+
+const isThenable = value =>
+  value !== null &&
+  (typeof value === 'object' || typeof value === 'function') &&
+  typeof value.then === 'function';

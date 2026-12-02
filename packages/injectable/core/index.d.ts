@@ -124,14 +124,21 @@ export interface DiContainer extends DiContainerForInjection {
 
 // A global instantiation callback is told the namespaced id of what is being
 // instantiated and decides when it happens by calling `proceed` exactly once,
-// before it returns. An async callback, or one that keeps `proceed` for later,
-// makes the injection throw, and so does the `proceed` called late.
+// before it returns. One that keeps `proceed` for later makes the injection
+// throw, and so does the `proceed` called late.
+// An inject is synchronous, so an async callback counts as returning at its
+// first await: it must proceed before it, and cannot wrap the error of the
+// instantiation, which the injection then throws as it is. What it does after
+// the await is its own.
 // It never sees the di, the params or the instance, which may be a secret:
-// `proceed` returns nothing, and neither does the callback.
+// `proceed` returns nothing, and what the callback returns is not handed on.
 // A callback must not inject from the container it wraps: what that
 // instantiates is wrapped too, so the callback is called again, and for
 // anything not yet instantiated without end.
-export type GlobalInstantiationCallback = (id: string, proceed: () => void) => void;
+export type GlobalInstantiationCallback = (
+  id: string,
+  proceed: () => void,
+) => void | Promise<void>;
 
 // ---- Mixins of the di ----
 //

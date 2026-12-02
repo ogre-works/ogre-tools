@@ -4270,6 +4270,13 @@ const someGlobalInstantiationCallback: GlobalInstantiationCallback = (
 
 di.addGlobalInstantiationCallback(someGlobalInstantiationCallback);
 
+// A callback can be async, proceeding before its first await.
+di.addGlobalInstantiationCallback(async (id, proceed) => {
+  proceed();
+
+  await Promise.resolve(id);
+});
+
 // A callback is told nothing more than the id and proceed: neither the di nor
 // the params, nor anything else.
 expectError(
