@@ -396,6 +396,14 @@ const instantiateDecorated = (
   return decorated(minimalDi, ...instantiationParameters);
 };
 
+// How many parameters there were, for an error: not what they were, as an
+// error is seen by whatever it passes through, global instantiation
+// callbacks included, and a parameter may be a secret.
+const describeNumberOfParameters = numberOfParameters =>
+  numberOfParameters === 1
+    ? '1 instantiation parameter was'
+    : `${numberOfParameters} instantiation parameters were`;
+
 const ensureInstanceMap = (instancesByInjectableMap, key) => {
   let instanceMap = instancesByInjectableMap.get(key);
 
@@ -436,7 +444,9 @@ const getInstance = (
           injectableToBeInstantiated,
         )}" from "${getNamespacedId(
           injectingInjectable,
-        )}", but illegally to singletons, instantiationParameters were provided: "${instantiationParameters}".`,
+        )}", but illegally to singletons, ${describeNumberOfParameters(
+          instantiationParameters.length,
+        )} provided.`,
       );
     }
 
