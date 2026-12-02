@@ -1,20 +1,24 @@
 import createContainer from '../dependency-injection-container/createContainer';
+import getInjectable from '../getInjectable/getInjectable';
 import getInjectable2 from '../getInjectable2/getInjectable2';
 import lifecycleEnum from '../dependency-injection-container/lifecycleEnum';
 import { getDiMixin } from '../getDiMixin/getDiMixin';
 
-// What the `di` of an injectable2 keeps for the getters it shares with every
-// other `di` can be reached by whoever holds it, through the keys it keeps it
-// under. None of it may change what the container does for anyone else, nor
-// reach the `di` of another party, which would let it act as that party.
+// Whoever holds the `di` of an injectable2 can reach what it keeps, under keys
+// of strings or of symbols, and the prototype it shares with every other `di`.
+// None of that may change what the container does for anyone else, nor reach
+// the `di` of another party, which would let it act as that party.
+//
+// That is as far as it goes: what shares the realm with the container can
+// still patch the built-ins it uses, change the definition of an injectable
+// it imports, or register a decorator for one.
 describe('reach of the di of an injectable2', () => {
   let di;
-  let someMixin;
 
   beforeEach(() => {
     di = createContainer('some-container');
 
-    someMixin = getDiMixin({
+    const someMixin = getDiMixin({
       id: 'some-mixin',
       members: { someMember: () => 'some-value' },
     });
@@ -22,19 +26,34 @@ describe('reach of the di of an injectable2', () => {
     di.registerMixin(someMixin);
   });
 
-  describe('given a keyed injectable2 has been injected, and an injectable2 searching all its di keeps', () => {
-    let someKeyedInjectable;
+  describe('given a global instantiation callback, a keyed injectable2 that has been injected, and an injectable2 searching everything its di keeps', () => {
+    let someCallback;
+    let disOfKeyedInjectable;
     let reachable;
 
     beforeEach(() => {
-      someKeyedInjectable = getInjectable2({
+      someCallback = (id, proceed) => proceed();
+
+      di.addGlobalInstantiationCallback(someCallback);
+
+      disOfKeyedInjectable = [];
+
+      const someKeyedInjectable = getInjectable2({
         id: 'some-keyed-injectable',
 
         lifecycle: lifecycleEnum.keyedSingleton({
-          getInstanceKey: (di, key) => key,
+          getInstanceKey: (di, key) => {
+            disOfKeyedInjectable.push(di);
+
+            return key;
+          },
         }),
 
-        instantiate: () => key => `instance-for-${key}`,
+        instantiate: di => {
+          disOfKeyedInjectable.push(di);
+
+          return key => `instance-for-${key}`;
+        },
       });
 
       const someSearchingInjectable = getInjectable2({
@@ -48,18 +67,49 @@ describe('reach of the di of an injectable2', () => {
       reachable = di.inject(someSearchingInjectable);
     });
 
-    it('finds nothing keeping the di of the keyed injectable, as that would let it act as that injectable', () => {
-      const found = reachable
-        .filter(value => value instanceof WeakMap || value instanceof Map)
-        .map(map => map.get(someKeyedInjectable))
-        .filter(value => value !== undefined);
+    it('the keyed injectable has been given the dis to be looked for', () => {
+      expect(disOfKeyedInjectable).toHaveLength(2);
+    });
+
+    it('finds none of the dis of the keyed injectable, as that would let it act as that injectable', () => {
+      const found = reachable.filter(value =>
+        disOfKeyedInjectable.includes(value),
+      );
 
       expect(found).toEqual([]);
+    });
+
+    it('finds no map or set, as what is in one is handed to whoever holds it', () => {
+      const found = reachable.filter(
+        value =>
+          value instanceof Map ||
+          value instanceof WeakMap ||
+          value instanceof Set ||
+          value instanceof WeakSet,
+      );
+
+      expect(found).toEqual([]);
+    });
+
+    it('finds no object but frozen ones, as one could otherwise be changed for everyone', () => {
+      const found = reachable.filter(
+        value =>
+          typeof value === 'object' &&
+          value !== null &&
+          !Object.isFrozen(value),
+      );
+
+      expect(found).toEqual([]);
+    });
+
+    it('finds no global instantiation callback, as only the container has the callbacks', () => {
+      expect(reachable).not.toContain(someCallback);
     });
   });
 
   describe('given an injectable2 trying to change everything its di keeps', () => {
     let someOtherInjectable;
+    let someScopedInjectable;
 
     beforeEach(() => {
       const someTamperingInjectable = getInjectable2({
@@ -67,7 +117,7 @@ describe('reach of the di of an injectable2', () => {
 
         instantiate: di => () => {
           for (const value of everythingKeptBy(di)) {
-            if (value instanceof Map) {
+            if (value instanceof Map || value instanceof Set) {
               value.clear();
             }
 
@@ -87,12 +137,41 @@ describe('reach of the di of an injectable2', () => {
         instantiate: di => () => di.someMember,
       });
 
-      di.register(someTamperingInjectable, someOtherInjectable);
+      someScopedInjectable = getInjectable2({
+        id: 'some-scoped-injectable',
+        instantiate: di => () => di.scopedId,
+      });
+
+      const registerInScopeInjectable = getInjectable({
+        id: 'some-scope',
+
+        instantiate: di => injectable => {
+          di.register(injectable);
+        },
+
+        scope: true,
+      });
+
+      di.register(
+        someTamperingInjectable,
+        someOtherInjectable,
+        registerInScopeInjectable,
+      );
+
+      di.inject(registerInScopeInjectable)(someScopedInjectable);
+
       di.inject(someTamperingInjectable);
     });
 
     it('when another injectable2 uses a member of a mixin, it still has it', () => {
       expect(di.inject(someOtherInjectable)).toBe('some-value');
+    });
+
+    it('when an injectable2 in a scope tells its scoped id, it is still the one of the scope', () => {
+      expect(di.inject(someScopedInjectable)).toEqual([
+        'some-scope',
+        'some-scoped-injectable',
+      ]);
     });
   });
 
@@ -128,27 +207,41 @@ describe('reach of the di of an injectable2', () => {
   });
 });
 
-// What a `di` keeps under the keys of symbols, and everything reachable from
-// it, but for the injectable's own definition, which is as much the
+// Everything a `di` keeps, under keys of strings or of symbols, and what is on
+// the prototype it shares with every other `di`, and everything reachable from
+// those, but for the injectable's own definition, which is as much the
 // injectable's as its module is.
-const everythingKeptBy = di =>
-  Object.getOwnPropertySymbols(di)
-    .map(key => di[key])
-    .filter(value => !value?.aliasType)
-    .flatMap(value => [value, ...everythingReachableFrom(value)]);
+//
+// The prototype itself is left out: it takes the members of mixins as they are
+// registered, so it cannot be frozen, and what may be put on it is told by the
+// scenario of a getter put there.
+const everythingKeptBy = di => {
+  const prototype = Object.getPrototypeOf(di);
 
-// Everything reachable from a value through its own keys, those of symbols
-// included, and the values of maps, a few steps deep.
-const everythingReachableFrom = (root, depth = 2) => {
+  const ownMembers = Reflect.ownKeys(di)
+    .map(key => di[key])
+    .filter(value => !value?.aliasType);
+
+  const membersOnPrototype = Reflect.ownKeys(prototype).flatMap(key => {
+    const { get, value } = Object.getOwnPropertyDescriptor(prototype, key);
+
+    return [get, value];
+  });
+
+  return [...ownMembers, ...membersOnPrototype]
+    .filter(isObjectOrFunction)
+    .flatMap(value => [value, ...everythingReachableFrom(value, ownMembers)]);
+};
+
+// Everything reachable from a value, a few steps deep, through its own keys,
+// those of symbols included, the values of maps, and what calling a function
+// with nothing gives. The members of the `di` are not called, as they do what
+// they are for.
+const everythingReachableFrom = (root, notToBeCalled, depth = 3) => {
   const seen = new Set();
 
   const visit = (value, stepsLeft) => {
-    if (
-      value === null ||
-      (typeof value !== 'object' && typeof value !== 'function') ||
-      seen.has(value) ||
-      stepsLeft < 0
-    ) {
+    if (!isObjectOrFunction(value) || seen.has(value) || stepsLeft < 0) {
       return;
     }
 
@@ -171,6 +264,18 @@ const everythingReachableFrom = (root, depth = 2) => {
         visit(child, stepsLeft - 1);
       }
     }
+
+    if (typeof value === 'function' && !notToBeCalled.includes(value)) {
+      let child;
+
+      try {
+        child = value();
+      } catch (error) {
+        return;
+      }
+
+      visit(child, stepsLeft - 1);
+    }
   };
 
   visit(root, depth);
@@ -179,3 +284,6 @@ const everythingReachableFrom = (root, depth = 2) => {
 
   return [...seen];
 };
+
+const isObjectOrFunction = value =>
+  (typeof value === 'object' && value !== null) || typeof value === 'function';
