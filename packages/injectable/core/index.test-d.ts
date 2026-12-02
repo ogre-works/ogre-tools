@@ -4257,12 +4257,13 @@ di.addGlobalInstantiationCallback((id, proceed) => {
   }
 });
 
-// A callback can be declared as one of its own.
+// A callback can be declared as one of its own, and its proceed takes nothing:
+// nothing can be handed in to replace the instance.
 const someGlobalInstantiationCallback: GlobalInstantiationCallback = (
   id,
   proceed,
 ) => {
-  expectType<string>(id);
+  expectType<() => void>(proceed);
 
   proceed();
 };
@@ -4270,10 +4271,10 @@ const someGlobalInstantiationCallback: GlobalInstantiationCallback = (
 di.addGlobalInstantiationCallback(someGlobalInstantiationCallback);
 
 // A callback is told nothing more than the id and proceed: neither the di nor
-// the params.
+// the params, nor anything else.
 expectError(
   di.addGlobalInstantiationCallback(
-    (id: string, proceed: () => void, params: unknown[]) => proceed(),
+    (id: string, proceed: () => void, third: unknown) => proceed(),
   ),
 );
 
