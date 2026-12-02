@@ -207,9 +207,12 @@ export default containerId => {
     // walk, and reading the members of the mixins.
     //
     // Whoever holds such a `di` can reach this through the key it keeps it
-    // under, so it is frozen and gives only reads: nothing on it can change
-    // what the container does for anyone else, nor reach the `di` of another
-    // party.
+    // under, so it is frozen and gives only reads: nothing on it changes what
+    // the container does for anyone else, or reaches the `di` of another
+    // party. That keeps what a `di` holds from reaching further, and is no
+    // boundary against what shares the realm with the container, which can
+    // still patch the built-ins it uses, change the definition of an
+    // injectable it imports, or register a decorator for one.
     forDis: Object.freeze({
       getScopedId,
       getMemberOfMixin: name => membersOfMixins.get(name),
