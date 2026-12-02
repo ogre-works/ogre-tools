@@ -394,9 +394,8 @@ describe('global-instantiation-callback', () => {
       });
     });
 
-    describe('when injecting an injectable whose instance is undefined', () => {
+    describe('given an injectable whose instance is undefined', () => {
       let someInjectable;
-      let error;
 
       beforeEach(() => {
         someInjectable = getInjectable({
@@ -405,15 +404,15 @@ describe('global-instantiation-callback', () => {
         });
 
         di.register(someInjectable);
-
-        error = errorOf(() => di.inject(someInjectable));
       });
 
-      it('does not throw, as it was instantiated', () => {
-        expect(error).toBeUndefined();
+      it('when injecting it, does not throw, as it was instantiated', () => {
+        expect(() => di.inject(someInjectable)).not.toThrow();
       });
 
-      it('when injecting it again, calls the callback again, as an instance that is undefined is not remembered', () => {
+      it('given it has been injected, when injecting it again, calls the callback again, as an instance that is undefined is not remembered', () => {
+        di.inject(someInjectable);
+
         callbackSpy.mockClear();
 
         di.inject(someInjectable);
@@ -556,19 +555,26 @@ describe('global-instantiation-callback', () => {
     const someDi = createContainer('some-container');
 
     expect(() => someDi.addGlobalInstantiationCallback('some-string')).toThrow(
-      'Tried to add a global instantiation callback in container "some-container", but what was given is not a function.',
+      /^Tried to add a global instantiation callback in container "some-container", but what was given is not a function\.$/,
     );
   });
 
   describe('given adding undefined as a global instantiation callback has been refused, and a callback added after it', () => {
+    let refusal;
     let callbackSpy;
 
     beforeEach(() => {
-      errorOf(() => di.addGlobalInstantiationCallback(undefined));
+      refusal = errorOf(() => di.addGlobalInstantiationCallback(undefined));
 
       callbackSpy = jest.fn((id, proceed) => proceed());
 
       di.addGlobalInstantiationCallback(callbackSpy);
+    });
+
+    it('refused it as not a function', () => {
+      expect(refusal?.message).toBe(
+        'Tried to add a global instantiation callback in container "test-container", but what was given is not a function.',
+      );
     });
 
     describe('when injecting', () => {
@@ -851,7 +857,7 @@ describe('global-instantiation-callback', () => {
       di.register(someInjectable);
 
       expect(() => di.inject(someInjectable)).toThrow(
-        'A global instantiation callback returned without "some-id" having been instantiated.',
+        /^A global instantiation callback returned without "some-id" having been instantiated\.$/,
       );
     });
   });
@@ -1043,7 +1049,7 @@ describe('global-instantiation-callback', () => {
       error = errorOf(() => di.inject(someInjectable));
     });
 
-    it('the injection throws the error of the callback', () => {
+    it('throws the error of the callback', () => {
       expect(error).toBe(someError);
     });
 
@@ -2161,7 +2167,7 @@ describe('global-instantiation-callback', () => {
     });
   });
 
-  describe('given a callback that keeps proceed without calling it, and an injection that has failed for it', () => {
+  describe('given a callback that keeps proceed without calling it, and an injection that has failed under it', () => {
     let keptProceed;
     let instantiateMock;
 
@@ -2314,6 +2320,8 @@ describe('global-instantiation-callback', () => {
   });
 });
 
+// What calling something throws, which it must: nothing thrown fails the test,
+// so that throwing undefined is told from not throwing.
 const errorOf = toBeAttempted => {
   try {
     toBeAttempted();
@@ -2321,5 +2329,5 @@ const errorOf = toBeAttempted => {
     return error;
   }
 
-  return undefined;
+  throw new Error('Expected a throw, but nothing was thrown.');
 };
