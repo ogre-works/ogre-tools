@@ -262,36 +262,49 @@ describe('injection with meta data', () => {
     });
   });
 
-  it('given an overridden injectable, when injecting it with meta, tells the id of what the override stands in for', () => {
-    const someInjectable = getInjectable({
-      id: 'some-injectable',
-      instantiate: () => 'some-instance',
+  describe('given an injectable registered in a scope has been overridden', () => {
+    let di;
+    let someInjectable;
+
+    beforeEach(() => {
+      const registerInScopeInjectable = getInjectable({
+        id: 'some-scope',
+
+        instantiate: di => injectable => {
+          di.register(injectable);
+        },
+
+        scope: true,
+      });
+
+      someInjectable = getInjectable({
+        id: 'some-injectable',
+        instantiate: () => 'some-instance',
+      });
+
+      di = createContainer('irrelevant');
+
+      di.register(registerInScopeInjectable);
+
+      const registerInScope = di.inject(registerInScopeInjectable);
+
+      registerInScope(someInjectable);
+
+      di.override(someInjectable, () => 'some-override');
     });
 
-    const di = createContainer('irrelevant');
-
-    di.register(someInjectable);
-    di.override(someInjectable, () => 'some-override');
-
-    expect(di.injectWithMeta(someInjectable).meta).toEqual({
-      id: 'some-injectable',
-    });
-  });
-
-  it('given an overridden injectable has been injected, when injecting it with meta again, tells the id of what the override stands in for', () => {
-    const someInjectable = getInjectable({
-      id: 'some-injectable',
-      instantiate: () => 'some-instance',
+    it('when injecting it with meta, tells the namespaced id of what the override stands in for', () => {
+      expect(di.injectWithMeta(someInjectable).meta).toEqual({
+        id: 'some-scope:some-injectable',
+      });
     });
 
-    const di = createContainer('irrelevant');
+    it('given it has been injected, when injecting it with meta again, tells the namespaced id of what the override stands in for', () => {
+      di.inject(someInjectable);
 
-    di.register(someInjectable);
-    di.override(someInjectable, () => 'some-override');
-    di.inject(someInjectable);
-
-    expect(di.injectWithMeta(someInjectable).meta).toEqual({
-      id: 'some-injectable',
+      expect(di.injectWithMeta(someInjectable).meta).toEqual({
+        id: 'some-scope:some-injectable',
+      });
     });
   });
 });

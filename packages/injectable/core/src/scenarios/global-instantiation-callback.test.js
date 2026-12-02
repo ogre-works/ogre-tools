@@ -958,6 +958,62 @@ describe('global-instantiation-callback', () => {
         expect(instantiateMock).toHaveBeenCalledTimes(1);
       });
     });
+
+    describe('given an injectable2 of the default lifecycle, and an inject of it that threw', () => {
+      let instantiateInstanceMock;
+      let someInjectable2;
+
+      beforeEach(() => {
+        instantiateInstanceMock = jest.fn(() => 10);
+
+        someInjectable2 = getInjectable2({
+          id: 'some-injectable2',
+          instantiate: () => instantiateInstanceMock,
+        });
+
+        di.register(someInjectable2);
+
+        errorOf(() => di.inject(someInjectable2));
+      });
+
+      it('when injecting it again, instantiates again, as an instance the inject threw for is not remembered', () => {
+        instantiateInstanceMock.mockClear();
+
+        errorOf(() => di.inject(someInjectable2));
+
+        expect(instantiateInstanceMock).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('given a keyed injectable, and an inject of it with some key that threw', () => {
+      let instantiateKeyedMock;
+      let someKeyedInjectable;
+
+      beforeEach(() => {
+        instantiateKeyedMock = jest.fn(() => 10);
+
+        someKeyedInjectable = getInjectable({
+          id: 'some-keyed-injectable',
+          instantiate: instantiateKeyedMock,
+
+          lifecycle: lifecycleEnum.keyedSingleton({
+            getInstanceKey: (di, key) => key,
+          }),
+        });
+
+        di.register(someKeyedInjectable);
+
+        errorOf(() => di.inject(someKeyedInjectable, 'some-key'));
+      });
+
+      it('when injecting it with that key again, instantiates again, as an instance the inject threw for is not remembered', () => {
+        instantiateKeyedMock.mockClear();
+
+        errorOf(() => di.inject(someKeyedInjectable, 'some-key'));
+
+        expect(instantiateKeyedMock).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 
   describe('given a callback that keeps proceed and throws, and an injection under it', () => {
@@ -1006,6 +1062,109 @@ describe('global-instantiation-callback', () => {
 
       it('does not instantiate', () => {
         expect(instantiateMock).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('given two callbacks, the outer one disposing the inner one before proceeding', () => {
+    let innerCallbackSpy;
+    let someInjectable;
+
+    beforeEach(() => {
+      let disposeInnerCallback;
+
+      di.addGlobalInstantiationCallback((id, proceed) => {
+        disposeInnerCallback();
+
+        proceed();
+      });
+
+      innerCallbackSpy = jest.fn((id, proceed) => proceed());
+
+      disposeInnerCallback =
+        di.addGlobalInstantiationCallback(innerCallbackSpy);
+
+      someInjectable = getInjectable({
+        id: 'some-id',
+        instantiate: () => 10,
+        lifecycle: lifecycleEnum.transient,
+      });
+
+      di.register(someInjectable);
+    });
+
+    describe('when injecting', () => {
+      let value;
+
+      beforeEach(() => {
+        value = di.inject(someInjectable);
+      });
+
+      it('injects the instance', () => {
+        expect(value).toBe(10);
+      });
+
+      it('still calls the inner one, as an instantiation keeps to the callbacks there were when it began', () => {
+        expect(innerCallbackSpy).toHaveBeenCalledTimes(1);
+      });
+
+      it('when injecting again, does not call the inner one, as it has been disposed', () => {
+        innerCallbackSpy.mockClear();
+
+        di.inject(someInjectable);
+
+        expect(innerCallbackSpy).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('given a callback adding another before it first proceeds', () => {
+    let addedCallbackSpy;
+    let someInjectable;
+
+    beforeEach(() => {
+      addedCallbackSpy = jest.fn((id, proceed) => proceed());
+
+      let added = false;
+
+      di.addGlobalInstantiationCallback((id, proceed) => {
+        if (!added) {
+          added = true;
+
+          di.addGlobalInstantiationCallback(addedCallbackSpy);
+        }
+
+        proceed();
+      });
+
+      someInjectable = getInjectable({
+        id: 'some-id',
+        instantiate: () => 10,
+        lifecycle: lifecycleEnum.transient,
+      });
+
+      di.register(someInjectable);
+    });
+
+    describe('when injecting', () => {
+      let value;
+
+      beforeEach(() => {
+        value = di.inject(someInjectable);
+      });
+
+      it('injects the instance', () => {
+        expect(value).toBe(10);
+      });
+
+      it('does not call the added one, as an instantiation keeps to the callbacks there were when it began', () => {
+        expect(addedCallbackSpy).not.toHaveBeenCalled();
+      });
+
+      it('when injecting again, calls the added one', () => {
+        di.inject(someInjectable);
+
+        expect(addedCallbackSpy).toHaveBeenCalledTimes(1);
       });
     });
   });
