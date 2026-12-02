@@ -128,8 +128,9 @@ export interface DiContainer extends DiContainerForInjection {
 // throw, and so does the `proceed` called late.
 // An inject is synchronous, so an async callback counts as returning at its
 // first await: it must proceed before it, and cannot wrap the error of the
-// instantiation, which the injection then throws as it is. What it does after
-// the await is its own.
+// instantiation, which the injection then throws as it is. What it throws
+// after proceeding, before the await or after it, never reaches the
+// injection, and is its own to handle, as is what it does after the await.
 // It never sees the di, the params or the instance, which may be a secret:
 // `proceed` returns nothing, and what the callback returns is not handed on.
 // A callback must not inject from the container it wraps: what that

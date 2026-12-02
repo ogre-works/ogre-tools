@@ -1358,6 +1358,65 @@ describe('global-instantiation-callback', () => {
     });
   });
 
+  describe('given an async callback throwing after it proceeds, before its first await', () => {
+    let someError;
+    let callbackRejection;
+    let instantiateMock;
+    let someInjectable;
+
+    beforeEach(() => {
+      someError = new Error('some-error');
+
+      di.addGlobalInstantiationCallback((id, proceed) => {
+        const callbackPromise = (async () => {
+          proceed();
+
+          throw someError;
+        })();
+
+        callbackRejection = callbackPromise.then(
+          () => undefined,
+          error => error,
+        );
+
+        return callbackPromise;
+      });
+
+      instantiateMock = jest.fn(() => 10);
+
+      someInjectable = getInjectable({
+        id: 'some-id',
+        instantiate: instantiateMock,
+      });
+
+      di.register(someInjectable);
+    });
+
+    describe('when injecting', () => {
+      let value;
+
+      beforeEach(() => {
+        value = di.inject(someInjectable);
+      });
+
+      it('injects the instance, as what an async callback throws after proceeding never reaches the inject', () => {
+        expect(value).toBe(10);
+      });
+
+      it('leaves the error to the promise of the callback, for it to handle', async () => {
+        expect(await callbackRejection).toBe(someError);
+      });
+
+      it('when injecting again, does not instantiate again, as the instance is remembered', () => {
+        instantiateMock.mockClear();
+
+        di.inject(someInjectable);
+
+        expect(instantiateMock).not.toHaveBeenCalled();
+      });
+    });
+  });
+
   describe('given an async callback awaiting before it proceeds', () => {
     beforeEach(() => {
       di.addGlobalInstantiationCallback(async (id, proceed) => {
