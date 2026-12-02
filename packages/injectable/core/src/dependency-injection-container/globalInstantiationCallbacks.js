@@ -134,9 +134,10 @@ const instantiateUnderCallback = (callback, id, instantiate) => {
   const isAsync = isThenable(returnValue);
 
   if (isAsync && (failed || refusal || !instantiated)) {
-    // The inject throws for the callback here, and its promise could only
-    // reject with the same: handled, so that it is not told again as an
-    // unhandled rejection, which ends a process.
+    // The inject throws for the callback here. Its promise rejects with the
+    // same, or, when the callback threw before proceeding, with an error the
+    // inject could only wait for, and tells of in its message instead: handled
+    // either way, as an unhandled rejection ends a process.
     returnValue.then(undefined, () => {});
   }
 
@@ -161,7 +162,7 @@ const instantiateUnderCallback = (callback, id, instantiate) => {
   if (!instantiated) {
     throw new Error(
       isAsync
-        ? `A global instantiation callback returned a promise without "${id}" having been instantiated: an inject is synchronous, so a callback must proceed before its first await.`
+        ? `A global instantiation callback returned a promise without "${id}" having been instantiated: it either threw or awaited before proceeding, and an inject is synchronous, so a callback must proceed before its first await.`
         : `A global instantiation callback returned without "${id}" having been instantiated.`,
     );
   }

@@ -1386,7 +1386,7 @@ describe('global-instantiation-callback', () => {
 
       it('throws that the callback must proceed before its first await', () => {
         expect(error?.message).toBe(
-          'A global instantiation callback returned a promise without "some-id" having been instantiated: an inject is synchronous, so a callback must proceed before its first await.',
+          'A global instantiation callback returned a promise without "some-id" having been instantiated: it either threw or awaited before proceeding, and an inject is synchronous, so a callback must proceed before its first await.',
         );
       });
 
@@ -1394,6 +1394,45 @@ describe('global-instantiation-callback', () => {
         await new Promise(resolve => setImmediate(resolve));
 
         expect(instantiateMock).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('given an async callback throwing before it proceeds', () => {
+    let callbackPromise;
+
+    beforeEach(() => {
+      di.addGlobalInstantiationCallback(() => {
+        callbackPromise = (async () => {
+          throw new Error('some-error');
+        })();
+
+        return callbackPromise;
+      });
+    });
+
+    describe('when injecting', () => {
+      let error;
+
+      beforeEach(() => {
+        const someInjectable = getInjectable({
+          id: 'some-id',
+          instantiate: () => 10,
+        });
+
+        di.register(someInjectable);
+
+        error = errorOf(() => di.inject(someInjectable));
+      });
+
+      it('throws that the callback either threw or awaited before proceeding, as the inject cannot wait for its promise to tell which', () => {
+        expect(error?.message).toBe(
+          'A global instantiation callback returned a promise without "some-id" having been instantiated: it either threw or awaited before proceeding, and an inject is synchronous, so a callback must proceed before its first await.',
+        );
+      });
+
+      it('leaves the error of the callback to its promise', async () => {
+        await expect(callbackPromise).rejects.toThrow(/^some-error$/);
       });
     });
   });
