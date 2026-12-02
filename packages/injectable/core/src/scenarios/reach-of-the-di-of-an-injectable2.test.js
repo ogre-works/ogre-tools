@@ -95,6 +95,37 @@ describe('reach of the di of an injectable2', () => {
       expect(di.inject(someOtherInjectable)).toBe('some-value');
     });
   });
+
+  describe('given an injectable2 has put a getter on what every di shares, under the name of a member of a mixin yet to be registered', () => {
+    let someLaterMixin;
+
+    beforeEach(() => {
+      const somePlantingInjectable = getInjectable2({
+        id: 'some-planting-injectable',
+
+        instantiate: di => () => {
+          Object.defineProperty(Object.getPrototypeOf(di), 'someLaterMember', {
+            configurable: true,
+            get: () => 'some-planted-value',
+          });
+        },
+      });
+
+      someLaterMixin = getDiMixin({
+        id: 'some-later-mixin',
+        members: { someLaterMember: () => 'some-value' },
+      });
+
+      di.register(somePlantingInjectable);
+      di.inject(somePlantingInjectable);
+    });
+
+    it('when registering the mixin, throws, as the getter would be handed the di of each injectable2 reading the member', () => {
+      expect(() => di.registerMixin(someLaterMixin)).toThrow(
+        /^Tried to register mixin "some-later-mixin" in container "some-container", but something other than a container has put its member "someLaterMember" on the di of every injectable2\.$/,
+      );
+    });
+  });
 });
 
 // What a `di` keeps under the keys of symbols, and everything reachable from

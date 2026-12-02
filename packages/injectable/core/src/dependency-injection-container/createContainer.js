@@ -1,5 +1,6 @@
 import {
   privateInjectFor,
+  isNamePutOnMinimalDi2ByAnother,
   makeNameAMemberOfMinimalDi2,
   namesOfMinimalDi2,
 } from './privateInjectFor';
@@ -747,6 +748,12 @@ export default containerId => {
       ) {
         throw new Error(
           `Tried to register mixin "${mixin.id}" in container "${containerId}", but its member "${name}" is already a member of the di.`,
+        );
+      }
+
+      if (isNamePutOnMinimalDi2ByAnother(name)) {
+        throw new Error(
+          `Tried to register mixin "${mixin.id}" in container "${containerId}", but something other than a container has put its member "${name}" on the di of every injectable2.`,
         );
       }
     }

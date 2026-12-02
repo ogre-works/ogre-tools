@@ -826,7 +826,7 @@ MinimalDi2.prototype = prototypeOfMinimalDi2;
 // acts as the party whose `di` that is, and can be taken off the `di` and
 // called later, as its other members can.
 export const makeNameAMemberOfMinimalDi2 = name => {
-  if (Object.prototype.hasOwnProperty.call(prototypeOfMinimalDi2, name)) {
+  if (namesMadeMembersOfMinimalDi2.has(name)) {
     return;
   }
 
@@ -837,4 +837,19 @@ export const makeNameAMemberOfMinimalDi2 = name => {
       return member === undefined ? undefined : member(this);
     },
   });
+
+  namesMadeMembersOfMinimalDi2.add(name);
 };
+
+// The names made members above, to tell them from a name put on the
+// prototype by something else: whoever holds a `di` can reach the prototype,
+// and a getter put there is called with the `di` of whoever reads it.
+const namesMadeMembersOfMinimalDi2 = new Set();
+
+// Whether a name is on the prototype every `di` of an injectable2 shares, put
+// there by something other than a container. Making it a member then would
+// keep what was put there, handing the `di` of each reader to it.
+export const isNamePutOnMinimalDi2ByAnother = name =>
+  Object.prototype.hasOwnProperty.call(prototypeOfMinimalDi2, name) &&
+  !namesMadeMembersOfMinimalDi2.has(name) &&
+  !namesOfMinimalDi2.has(name);
