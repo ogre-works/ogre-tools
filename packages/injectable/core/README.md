@@ -966,6 +966,7 @@ const dispose = di.addGlobalInstantiationCallback((id, proceed) => {
 - Not proceeding, proceeding twice (even catching the error of the second), proceeding after returning, or swallowing the error of the instantiation makes the inject throw. Each callback has a proceed of its own: what an outer callback proceeds with is the callbacks within it, and the same holds for it.
 - A callback can be async, but an inject is synchronous, so it counts as returning at its first `await`: it must proceed before that, and cannot wrap the error of the instantiation, which the inject then throws as it is. What it does after the `await`, such as reporting a timing, happens after the inject has returned, and is its own.
 - It is called for each instantiation, not for a remembered instance. The decorators of what is instantiated are instantiated within it.
+- A callback throwing after proceeding makes the inject throw its error, and the instance is not remembered: the next inject instantiates again, side effects included, as it would after an instantiation that threw.
 - Callbacks compose, the first added outermost. Adding the same function again wraps again, and each disposer removes exactly its own add. Callbacks stay through purges.
 - Only the container has it, not the `di` an injectable is instantiated with.
 - A callback must not inject from the container it wraps: what that instantiates is wrapped too, so the callback is called again, and for anything not yet instantiated without end.

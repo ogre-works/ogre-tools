@@ -502,6 +502,54 @@ describe('global-instantiation-callback', () => {
 
       expect(callbackSpy).toHaveBeenCalledTimes(1);
     });
+
+    it('given an injectable has been injected and purged, when injecting it again, calls the callback again, as callbacks stay through purges', () => {
+      const someInjectable = getInjectable({
+        id: 'some-id',
+        instantiate: () => 10,
+      });
+
+      di.register(someInjectable);
+      di.inject(someInjectable);
+      di.purge(someInjectable);
+      callbackSpy.mockClear();
+
+      di.inject(someInjectable);
+
+      expect(callbackSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('given all but overrides has been purged, when injecting an injectable registered after it, calls the callback, as callbacks stay through purges', () => {
+      di.purgeAllButOverrides();
+
+      const someInjectable = getInjectable({
+        id: 'some-id',
+        instantiate: () => 10,
+      });
+
+      di.register(someInjectable);
+      di.inject(someInjectable);
+
+      expect(callbackSpy).toHaveBeenCalledWith('some-id', expect.any(Function));
+    });
+
+    it('when injecting many with meta, calls the callback with the id of what is instantiated', () => {
+      const someToken = getInjectionToken2({
+        id: 'some-token',
+        cardinality: 'zero-or-many',
+      })();
+
+      const someInjectable = getInjectable2({
+        id: 'some-id',
+        injectionToken: someToken,
+        instantiate: () => () => 10,
+      });
+
+      di.register(someInjectable);
+      di.injectManyWithMeta(someToken);
+
+      expect(callbackSpy).toHaveBeenCalledWith('some-id', expect.any(Function));
+    });
   });
 
   it('when adding a global instantiation callback that is not a function, throws', () => {
@@ -510,6 +558,63 @@ describe('global-instantiation-callback', () => {
     expect(() => someDi.addGlobalInstantiationCallback('some-string')).toThrow(
       'Tried to add a global instantiation callback in container "some-container", but what was given is not a function.',
     );
+  });
+
+  describe('given adding undefined as a global instantiation callback has been refused, and a callback added after it', () => {
+    let callbackSpy;
+
+    beforeEach(() => {
+      errorOf(() => di.addGlobalInstantiationCallback(undefined));
+
+      callbackSpy = jest.fn((id, proceed) => proceed());
+
+      di.addGlobalInstantiationCallback(callbackSpy);
+    });
+
+    describe('when injecting', () => {
+      let value;
+
+      beforeEach(() => {
+        const someInjectable = getInjectable({
+          id: 'some-id',
+          instantiate: () => 10,
+        });
+
+        di.register(someInjectable);
+
+        value = di.inject(someInjectable);
+      });
+
+      it('injects the instance, as nothing was left of what was refused', () => {
+        expect(value).toBe(10);
+      });
+
+      it('calls the callback once', () => {
+        expect(callbackSpy).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
+  it('given an injectable1 handing on what is named the adder in the di it is instantiated with, when injecting it, injects nothing, as only the container has the adder', () => {
+    const someInjectable = getInjectable({
+      id: 'some-id',
+      instantiate: di => di.addGlobalInstantiationCallback,
+    });
+
+    di.register(someInjectable);
+
+    expect(di.inject(someInjectable)).toBeUndefined();
+  });
+
+  it('given an injectable2 handing on what is named the adder in the di it is instantiated with, when injecting it, injects nothing, as only the container has the adder', () => {
+    const someInjectable = getInjectable2({
+      id: 'some-id',
+      instantiate: di => () => di.addGlobalInstantiationCallback,
+    });
+
+    di.register(someInjectable);
+
+    expect(di.inject(someInjectable)).toBeUndefined();
   });
 
   describe('given no global instantiation callback has been added', () => {
@@ -641,6 +746,7 @@ describe('global-instantiation-callback', () => {
 
       di.addGlobalInstantiationCallback(callbackFor('first'));
       di.addGlobalInstantiationCallback(callbackFor('second'));
+      di.addGlobalInstantiationCallback(callbackFor('third'));
     });
 
     describe('when injecting', () => {
@@ -666,7 +772,9 @@ describe('global-instantiation-callback', () => {
         expect(callOrder).toEqual([
           'first-before',
           'second-before',
+          'third-before',
           'instantiate',
+          'third-after',
           'second-after',
           'first-after',
         ]);
@@ -788,6 +896,159 @@ describe('global-instantiation-callback', () => {
       it('throws with the swallowed error as the cause', () => {
         expect(error?.cause).toBe(someError);
       });
+    });
+
+    it('when injecting an injectable that throws undefined, still throws that the callback swallowed the error', () => {
+      const someInjectable = getInjectable({
+        id: 'some-id',
+
+        instantiate: () => {
+          throw undefined;
+        },
+      });
+
+      di.register(someInjectable);
+
+      expect(errorOf(() => di.inject(someInjectable))?.message).toBe(
+        'A global instantiation callback swallowed the error of instantiating "some-id".',
+      );
+    });
+  });
+
+  describe('given a callback that throws after proceeding', () => {
+    let someError;
+    let instantiateMock;
+    let someInjectable;
+
+    beforeEach(() => {
+      someError = new Error('some-error');
+
+      di.addGlobalInstantiationCallback((id, proceed) => {
+        proceed();
+
+        throw someError;
+      });
+
+      instantiateMock = jest.fn(() => 10);
+
+      someInjectable = getInjectable({
+        id: 'some-id',
+        instantiate: instantiateMock,
+      });
+
+      di.register(someInjectable);
+    });
+
+    describe('when injecting', () => {
+      let error;
+
+      beforeEach(() => {
+        error = errorOf(() => di.inject(someInjectable));
+      });
+
+      it('throws the error of the callback', () => {
+        expect(error).toBe(someError);
+      });
+
+      it('when injecting again, instantiates again, as an instance the inject threw for is not remembered', () => {
+        instantiateMock.mockClear();
+
+        errorOf(() => di.inject(someInjectable));
+
+        expect(instantiateMock).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
+  describe('given a callback that keeps proceed and throws, and an injection under it', () => {
+    let someError;
+    let keptProceed;
+    let instantiateMock;
+    let error;
+
+    beforeEach(() => {
+      someError = new Error('some-error');
+
+      di.addGlobalInstantiationCallback((id, proceed) => {
+        keptProceed = proceed;
+
+        throw someError;
+      });
+
+      instantiateMock = jest.fn(() => 10);
+
+      const someInjectable = getInjectable({
+        id: 'some-id',
+        instantiate: instantiateMock,
+      });
+
+      di.register(someInjectable);
+
+      error = errorOf(() => di.inject(someInjectable));
+    });
+
+    it('the injection throws the error of the callback', () => {
+      expect(error).toBe(someError);
+    });
+
+    describe('when proceeding later', () => {
+      let laterError;
+
+      beforeEach(() => {
+        laterError = errorOf(keptProceed);
+      });
+
+      it('throws that the callback had already returned', () => {
+        expect(laterError?.message).toBe(
+          'Tried to proceed with the instantiation of "some-id" after its global instantiation callback had returned.',
+        );
+      });
+
+      it('does not instantiate', () => {
+        expect(instantiateMock).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('given the same callback has been added twice', () => {
+    let callOrder;
+
+    beforeEach(() => {
+      callOrder = [];
+
+      const someCallback = (id, proceed) => {
+        callOrder.push('before');
+
+        proceed();
+
+        callOrder.push('after');
+      };
+
+      di.addGlobalInstantiationCallback(someCallback);
+      di.addGlobalInstantiationCallback(someCallback);
+    });
+
+    it('when injecting, wraps the instantiation in it twice', () => {
+      const someInjectable = getInjectable({
+        id: 'some-id',
+
+        instantiate: () => {
+          callOrder.push('instantiate');
+
+          return 10;
+        },
+      });
+
+      di.register(someInjectable);
+      di.inject(someInjectable);
+
+      expect(callOrder).toEqual([
+        'before',
+        'before',
+        'instantiate',
+        'after',
+        'after',
+      ]);
     });
   });
 
