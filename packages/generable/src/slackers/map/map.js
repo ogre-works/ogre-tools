@@ -1,5 +1,4 @@
-import curry from 'lodash/fp/curry';
-import isFunction from 'lodash/fp/isFunction';
+import { curry, isFunction } from '@ogre-tools/fp';
 
 export default curry((mapper, iterable) => {
   const mapperIsFunction = isFunction(mapper);

@@ -32,12 +32,6 @@
   ],
   "author": "Ogre Works",
   "license": "MIT",
-  "dependencies": {
-    "lodash": "^4.17.21"
-  },
-  "peerDependencies": {
-    "@ogre-tools/fp": "^18 || ^19 || ^20 || ^21 || ^22 || ^23 || ^24 || ^25 || ^26 || ^27"
-  },
   "gitHead": "a5e3d70aa0d5d45dbf2f3d37f586fac93bfffc86",
   "bugs": {
     "url": "https://github.com/ogre-works/ogre-tools/issues"
@@ -54,6 +48,7 @@
     "code-style:fix": "ogre-tools-fix-code-style"
   },
   "devDependencies": {
+    "@ogre-tools/fp": "^27",
     "@ogre-tools/infrastructure-babel-for-js": "^27.0.0",
     "@ogre-tools/infrastructure-jest": "^27.0.0",
     "@ogre-tools/infrastructure-prettier": "^27.0.0",

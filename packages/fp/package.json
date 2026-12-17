@@ -32,9 +32,6 @@
   ],
   "author": "Ogre Works",
   "license": "MIT",
-  "dependencies": {
-    "lodash": "^4.17.21"
-  },
   "bugs": {
     "url": "https://github.com/ogre-works/ogre-tools/issues"
   },

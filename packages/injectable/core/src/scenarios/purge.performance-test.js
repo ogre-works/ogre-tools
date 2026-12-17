@@ -1,8 +1,8 @@
+import { range } from '@ogre-tools/fp';
 import createContainer from '../dependency-injection-container/createContainer';
 import getInjectable from '../getInjectable/getInjectable';
 import lifecycleEnum from '../dependency-injection-container/lifecycleEnum';
 import { instancePurgeCallbackToken } from '../dependency-injection-container/tokens';
-import { range } from 'lodash/fp';
 
 const performance = require('perf_hooks').performance;
 

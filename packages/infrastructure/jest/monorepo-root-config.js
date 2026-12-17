@@ -1,6 +1,5 @@
 const path = require('path');
 const glob = require('glob');
-const { omit } = require('lodash/fp');
 const { coverageConfig } = require('./coverage-config');
 
 const getProjectColor = projectNumber => {
@@ -44,7 +43,11 @@ const toJestMultiProjectConfig = (
     color: getProjectColor(projectNumber),
   },
 
-  ...omit(nonMultiProjectConfigs, jestConfig),
+  ...Object.fromEntries(
+    Object.entries(jestConfig).filter(
+      ([key]) => !nonMultiProjectConfigs.includes(key),
+    ),
+  ),
 });
 
 const getJestConfigsAndPackageJsons = rootDir => {

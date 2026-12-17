@@ -1,4 +1,6 @@
-import { get, isArray, isObject, isString, map, reduce, tap } from 'lodash/fp';
+import { map, reduce, tap } from '../collection/collection';
+import { get } from '../object/object';
+import { isArray, isObject, isString } from '../predicate/predicate';
 
 import matchAll from '../matchAll/matchAll';
 import { pipeline } from '../pipeline/unsafePipeline/pipeline';

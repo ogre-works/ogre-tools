@@ -1,4 +1,4 @@
-import curry from 'lodash/fp/curry';
+import { curry } from '@ogre-tools/fp';
 
 export default curry(async (forEachFunction, iterable) => {
   if (Symbol.asyncIterator in iterable) {

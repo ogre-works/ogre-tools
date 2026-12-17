@@ -1,6 +1,5 @@
 import { awaitAll } from '../await-all';
-import { pipeline } from '@ogre-tools/fp';
-import { map } from 'lodash/fp';
+import { pipeline, map } from '@ogre-tools/fp';
 import { getInjectable } from '@ogre-tools/injectable';
 import { readJsonFileInjectable } from '../shared/fs/read-json-file.injectable';
 import { getPackageJsonPathsInjectable } from './get-package-json-paths.injectable';

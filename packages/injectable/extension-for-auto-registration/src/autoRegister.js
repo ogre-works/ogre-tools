@@ -1,14 +1,12 @@
 import {
-  flatMap,
+  filter,
   forEach,
+  overSome,
+  pipeline,
   tap,
   uniq,
   values,
-  filter,
-  overSome,
-} from 'lodash/fp';
-
-import { pipeline } from '@ogre-tools/fp';
+} from '@ogre-tools/fp';
 
 import {
   isInjectable,
@@ -66,7 +64,7 @@ export default ({ fs, path }) =>
 
     pipeline(
       getRequireContexts(),
-      flatMap(getFileNameAndModule),
+      v => v.flatMap(getFileNameAndModule),
       tap(verifyFiles),
       tap(verifyInjectables),
       forEach(registerInjectableFor(di)),

@@ -1,4 +1,4 @@
-import curry from 'lodash/fp/curry';
+import { curry } from '@ogre-tools/fp';
 import delay from '../../shared/delay/delay';
 
 export default curry((regulationMilliseconds, iterable) =>

@@ -1,4 +1,4 @@
-import { reduce } from 'lodash/fp';
+import { reduce } from '../collection/collection';
 
 const appendTo = values => value => [...values, value];
 

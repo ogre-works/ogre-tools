@@ -1,6 +1,4 @@
-import { noop } from 'lodash/fp';
 import { autorun, configure, runInAction, onReactionError } from 'mobx';
-
 import {
   createContainer,
   getInjectable,
@@ -8,11 +6,11 @@ import {
   getInjectionToken,
   injectionDecoratorToken,
 } from '@ogre-tools/injectable';
-
 import { computedInjectMaybeInjectionToken } from './computedInjectMaybe';
-
 import { registerMobX } from './registerMobx';
 import { isPromise } from '@ogre-tools/fp';
+
+const noop = () => {};
 
 describe('computedInjectMaybe', () => {
   let actualObservedInstance;

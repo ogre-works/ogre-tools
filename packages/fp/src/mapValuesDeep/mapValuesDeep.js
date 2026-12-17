@@ -1,15 +1,7 @@
-import {
-  curry,
-  flow,
-  fromPairs,
-  isArray,
-  isUndefined,
-  map,
-  nth,
-  reject,
-  some,
-  toPairs,
-} from 'lodash/fp';
+import { curry } from '../curry/curry';
+import { map, nth, reject, some } from '../collection/collection';
+import { fromPairs, toPairs } from '../object/object';
+import { isArray, isUndefined } from '../predicate/predicate';
 import isPrimitive from '../isPrimitive/isPrimitive';
 import { pipeline } from '../pipeline/unsafePipeline/pipeline';
 import isPromise from '../isPromise/isPromise';
@@ -84,7 +76,7 @@ const toEntriesFor =
     ]);
   };
 
-const valueIsUndefined = flow(nth(1), isUndefined);
+const valueIsUndefined = ([, value]) => isUndefined(value);
 
 const stickyAwaitAll = result =>
   isArray(result) && some(isPromise, result) ? awaitAll(result) : result;

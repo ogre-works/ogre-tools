@@ -1,4 +1,4 @@
-import curry from 'lodash/fp/curry';
+import { curry } from '@ogre-tools/fp';
 import getResolvablePromise from '../../shared/getResolvablePromise/getResolvablePromise';
 
 export default curry((bufferSize, iterable) => {

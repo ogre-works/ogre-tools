@@ -1,4 +1,5 @@
-import { curry, get, has, keys } from 'lodash/fp';
+import { curry } from '../curry/curry';
+import { get, has, keys } from '../object/object';
 
 export default curry((dictionary, propertyName) => {
   if (!has(propertyName, dictionary)) {
