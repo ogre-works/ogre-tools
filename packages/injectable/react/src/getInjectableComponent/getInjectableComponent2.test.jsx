@@ -1,5 +1,4 @@
 import asyncFn from '@async-fn/jest';
-import { noop } from 'lodash/fp';
 import React, { forwardRef, Suspense } from 'react';
 import { render } from '@testing-library/react';
 import {
@@ -11,9 +10,10 @@ import {
 import { DiContextProvider } from '../withInjectables/withInjectables';
 import { getInjectableComponent2 } from './getInjectableComponent2';
 import { isPromise } from '@ogre-tools/fp';
-import { useInject, useInjectDeferred } from '../useInject/useInject';
+import { useInjectDeferred } from '../useInject/useInject';
 import { discoverFor } from '@ogre-tools/discoverable';
-import { flushPromises } from '@ogre-tools/test-utils';
+
+const noop = () => {};
 
 describe('getInjectableComponent2', () => {
   let di;

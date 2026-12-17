@@ -1,4 +1,4 @@
-import { isEmpty } from 'lodash/fp';
+import { isEmpty } from '../predicate/predicate';
 
 export default (targetString, regExpString) => {
   const regExp = new RegExp(regExpString, 'g');

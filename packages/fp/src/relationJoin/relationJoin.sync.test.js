@@ -1,5 +1,4 @@
 import relationJoin from './relationJoin';
-import { matches } from 'lodash/fp';
 
 describe('relationJoin', () => {
   it('given single level of items, returns itemized items', () => {
@@ -76,7 +75,7 @@ describe('relationJoin', () => {
       {
         name: 'level2',
         populate: ({ level1 }) =>
-          level2Items.find(matches({ id: level1.foreignKey })),
+          level2Items.find(({ id }) => id === level1.foreignKey),
       },
     );
 
@@ -116,7 +115,7 @@ describe('relationJoin', () => {
       {
         name: 'level2',
         populate: ({ level1 }) =>
-          level2Items.find(matches({ id: level1.foreignKey })),
+          level2Items.find(({ id }) => id === level1.foreignKey),
       },
     );
 
@@ -153,7 +152,7 @@ describe('relationJoin', () => {
         name: 'level2',
         outerJoined: true,
         populate: ({ level1 }) =>
-          level2Items.find(matches({ id: level1.foreignKey })),
+          level2Items.find(({ id }) => id === level1.foreignKey),
       },
 
       {
@@ -369,7 +368,8 @@ describe('relationJoin', () => {
         name: 'level2',
         populate: ({ level1 }) =>
           level2Items.filter(
-            matches({ level2Specification: level1.level2Specification }),
+            ({ level2Specification }) =>
+              level2Specification === level1.level2Specification,
           ),
       },
     );
@@ -515,14 +515,14 @@ describe('relationJoin', () => {
         name: 'level2',
 
         populate: ({ level1 }) =>
-          level2Items.find(matches({ id: level1.foreignKey })),
+          level2Items.find(({ id }) => id === level1.foreignKey),
       },
 
       {
         name: 'level3',
 
         populate: ({ level2 }) =>
-          level3Items.find(matches({ id: level2.foreignKey })),
+          level3Items.find(({ id }) => id === level2.foreignKey),
       },
     );
 

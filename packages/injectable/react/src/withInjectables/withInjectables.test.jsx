@@ -1,3 +1,4 @@
+import { keys } from '@ogre-tools/fp';
 import React from 'react';
 import { setImmediate as flushMicroTasks } from 'timers';
 import { act, render } from '@testing-library/react';
@@ -13,7 +14,6 @@ import withInjectables, { DiContextProvider } from './withInjectables';
 import asyncFn from '@async-fn/jest';
 import { observable, runInAction } from 'mobx';
 import { observer } from 'mobx-react';
-import { keys } from 'lodash/fp';
 
 const mountFor =
   di =>

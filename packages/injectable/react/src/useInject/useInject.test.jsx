@@ -1,9 +1,7 @@
-import { noop } from 'lodash/fp';
 import { observable, runInAction } from 'mobx';
 import { Observer, observer } from 'mobx-react';
 import React, { Suspense, useEffect } from 'react';
 import { act, render } from '@testing-library/react';
-
 import {
   createContainer,
   getInjectable,
@@ -12,12 +10,13 @@ import {
   getKeyedSingletonCompositeKey,
   lifecycleEnum,
 } from '@ogre-tools/injectable';
-
 import asyncFn from '@async-fn/jest';
 import { DiContextProvider } from '../withInjectables/withInjectables';
 import { useInjectDeferred, useInject } from './useInject';
 import { flushPromises } from '@ogre-tools/test-utils';
 import { isPromise } from '@ogre-tools/fp';
+
+const noop = () => {};
 
 // Which parameters an injectable was injected with, each listed once. How many
 // times React re-rendered to get there is React's business, and it changes

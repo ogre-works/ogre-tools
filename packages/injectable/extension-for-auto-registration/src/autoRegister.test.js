@@ -1,10 +1,7 @@
 import { createContainer, getInjectable } from '@ogre-tools/injectable';
-import { getSafeFrom, pipeline } from '@ogre-tools/fp';
-import { fromPairs, keys, map } from 'lodash/fp';
+import { fromPairs, getSafeFrom, keys, pipeline } from '@ogre-tools/fp';
 import autoRegisterFor from './autoRegister';
 import { getInjectableBunch } from '@ogre-tools/injectable';
-
-const nonCappedMap = map.convert({ cap: false });
 
 describe('autoRegister', () => {
   let autoRegister;
@@ -441,10 +438,11 @@ const getRequireContextStub = (...modules) => {
   const contextDictionary = pipeline(
     modules,
 
-    nonCappedMap((module, index) => [
-      `stubbed-require-context-key-${index}`,
-      module,
-    ]),
+    modules =>
+      modules.map((module, index) => [
+        `stubbed-require-context-key-${index}`,
+        module,
+      ]),
 
     fromPairs,
   );

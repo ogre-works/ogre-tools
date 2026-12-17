@@ -1,7 +1,6 @@
 import asArray from '../../pullers/asArray/asArray';
 import tap from '../../slackers/tap/tap';
 import unravel from './unravel';
-import noop from 'lodash/fp/noop';
 import { pipeline } from '@ogre-tools/fp';
 
 describe('unravel', () => {
@@ -76,7 +75,11 @@ describe('unravel', () => {
 
     await pipeline(
       asyncIterable,
-      unravel(tap(noop), tap(noop), tap(noop)),
+      unravel(
+        tap(() => {}),
+        tap(() => {}),
+        tap(() => {}),
+      ),
       promises => Promise.all(promises),
     );
 

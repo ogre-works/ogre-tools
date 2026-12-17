@@ -1,7 +1,7 @@
+import { range } from '@ogre-tools/fp';
 import createContainer from '../dependency-injection-container/createContainer';
 import getInjectable from '../getInjectable/getInjectable';
 import getInjectable2 from '../getInjectable2/getInjectable2';
-import { range } from 'lodash/fp';
 import { getInjectionToken } from '../getInjectionToken/getInjectionToken';
 import {
   injectionDecoratorToken,

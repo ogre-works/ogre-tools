@@ -1,4 +1,4 @@
-import { get } from 'lodash/fp';
+import { get } from '@ogre-tools/fp';
 import getInjectable from '../getInjectable/getInjectable';
 import { createContainer } from '../../index';
 import { getInjectionToken } from '../getInjectionToken/getInjectionToken';

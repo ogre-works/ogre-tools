@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from 'react';
-import { constant } from 'lodash/fp';
 
 import { isPromise } from '@ogre-tools/fp';
 export const diContext = React.createContext();
@@ -46,7 +45,7 @@ const ComponentOrPlaceholder = ({
   return <Component {...propsState} {...refProps} />;
 };
 
-export default (Component, { getPlaceholder = constant(null), getProps }) =>
+export default (Component, { getPlaceholder = () => null, getProps }) =>
   React.forwardRef((nonDependencyProps, ref) => (
     <DiContextConsumer>
       {di => {

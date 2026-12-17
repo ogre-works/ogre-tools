@@ -6,7 +6,8 @@ import {
   runInAction,
   untracked,
 } from 'mobx';
-import { noop } from 'lodash/fp';
+
+const noop = () => {};
 
 const neutralizeObsoletePromiseSymbol = Symbol.for(
   'neutralize-obsolete-promise',

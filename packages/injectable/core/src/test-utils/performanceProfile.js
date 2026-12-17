@@ -1,6 +1,5 @@
 import { performance } from 'perf_hooks';
-import { map, sortBy } from 'lodash/fp';
-import { pipeline } from '@ogre-tools/fp';
+import { map, pipeline } from '@ogre-tools/fp';
 
 const state = new Map();
 
@@ -49,7 +48,7 @@ export const dumpPerformance = () => {
     pipeline(
       [...state.entries()],
 
-      sortBy('[0]'),
+      entries => entries.sort(([a], [b]) => (a > b) - (a < b)),
 
       map(([key, { duration, count }]) => ({
         key,

@@ -1,5 +1,5 @@
 import { firstMatchValue as firstMatchValueFor } from './firstMatchValue';
-import { constant, get } from 'lodash/fp';
+import { get } from '../object/object';
 
 describe('firstMatchValue', () => {
   describe('given array of functions used for finding', () => {
@@ -10,7 +10,7 @@ describe('firstMatchValue', () => {
       finderMock = jest.fn();
 
       firstMatchValue = firstMatchValueFor(
-        constant(undefined),
+        () => undefined,
         get('someProperty'),
         finderMock,
       );

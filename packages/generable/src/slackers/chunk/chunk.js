@@ -1,4 +1,4 @@
-import curry from 'lodash/fp/curry';
+import { curry } from '@ogre-tools/fp';
 
 export default curry((chunkSize, iterable) => {
   let chunk = [];

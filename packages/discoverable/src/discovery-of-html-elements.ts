@@ -1,7 +1,7 @@
+import { isEmpty } from '@ogre-tools/fp';
 import type { RenderResult } from '@testing-library/react';
 import { fireEvent, prettyDOM } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
-import { isEmpty } from 'lodash/fp';
 import { act } from 'react';
 import { flushPromises } from '@ogre-tools/test-utils';
 

@@ -1,9 +1,10 @@
-import { isArray, isPlainObject, isString, nth, toUpper } from 'lodash/fp';
+import { nth } from '../collection/collection';
+import { isArray, isPlainObject, isString } from '../predicate/predicate';
 
 import mapValuesDeep from './mapValuesDeep';
 
 const stringsToUpperSnakeCase = thing =>
-  isString(thing) ? toUpper(thing) : thing;
+  isString(thing) ? thing.toUpperCase() : thing;
 
 describe('mapValuesDeep', () => {
   let mapDeepStringsToUppercase;

@@ -1,8 +1,5 @@
-import every from 'lodash/fp/every';
-import isEmpty from 'lodash/fp/isEmpty';
-import map from 'lodash/fp/map';
 import getIterator from '../../shared/getIterator/getIterator';
-import { flow } from '@ogre-tools/fp';
+import { every, flow, isEmpty, map } from '@ogre-tools/fp';
 
 export default (...iterables) => {
   const iterators = getIterators(iterables);

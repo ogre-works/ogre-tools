@@ -1,13 +1,12 @@
-import { flow as lodashFlow, flowRight, identity } from 'lodash/fp';
-
 export const pipelineBreak = Symbol('pipelineBreak');
 
 const flowFor =
   breakToken =>
-  (...functions) =>
-    lodashFlow(
-      [identity, ...functions].map(toTentativeAsyncWrapper(breakToken)),
-    );
+  (...functions) => {
+    const wrappedFunctions = functions.map(toTentativeAsyncWrapper(breakToken));
+
+    return arg => wrappedFunctions.reduce((value, func) => func(value), arg);
+  };
 
 export const flow = flowFor(pipelineBreak);
 export const safeFlow = flowFor(undefined);
@@ -26,7 +25,6 @@ const withSkippingForPipelineBreakFor = breakToken => f => arg => {
 };
 
 const toTentativeAsyncWrapper = breakToken => toBeDecorated =>
-  flowRight(
-    withTentativeAwait,
-    withSkippingForPipelineBreakFor(breakToken),
-  )(toBeDecorated);
+  withTentativeAwait(
+    withSkippingForPipelineBreakFor(breakToken)(toBeDecorated),
+  );

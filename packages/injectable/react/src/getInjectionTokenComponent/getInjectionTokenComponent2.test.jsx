@@ -1,5 +1,4 @@
 import asyncFn from '@async-fn/jest';
-import { noop } from 'lodash/fp';
 import React, { forwardRef, Suspense } from 'react';
 import { render } from '@testing-library/react';
 import {
@@ -13,6 +12,8 @@ import { getInjectableComponent2 } from '../getInjectableComponent/getInjectable
 import { isPromise } from '@ogre-tools/fp';
 import { useInjectDeferred } from '../useInject/useInject';
 import { discoverFor } from '@ogre-tools/discoverable';
+
+const noop = () => {};
 
 // The default `.for(id)` factory that token components used to get for free.
 // Tests that need a real, working `.for()` (as opposed to specifically

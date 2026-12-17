@@ -1,12 +1,11 @@
 import {
-  flatten,
   castArray,
+  flatten,
   map,
-  isUndefined,
-  isEmpty,
   reject,
   some,
-} from 'lodash/fp';
+} from '../collection/collection';
+import { isEmpty, isUndefined } from '../predicate/predicate';
 import { pipeline } from '../pipeline/unsafePipeline/pipeline';
 import awaitAll from '../awaitAll/awaitAll';
 

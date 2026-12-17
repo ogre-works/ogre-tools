@@ -37,7 +37,6 @@
     "jest-environment-jsdom": "^29.7.0",
     "jest-watch-select-projects": "^2.0.0",
     "jest-watch-typeahead": "^2.2.2",
-    "lodash": "^4.17.21",
     "ts-jest": "^29.2.5"
   }
 }

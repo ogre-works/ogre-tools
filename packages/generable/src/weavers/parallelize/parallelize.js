@@ -1,9 +1,4 @@
-import flow from 'lodash/fp/flow';
-import every from 'lodash/fp/every';
-import invokeMap from 'lodash/fp/invokeMap';
-import map from 'lodash/fp/map';
-import some from 'lodash/fp/some';
-import negate from 'lodash/fp/negate';
+import { every, flow, invokeMap, map, negate, some } from '@ogre-tools/fp';
 import getIterator from '../../shared/getIterator/getIterator';
 
 export default (...iterables) => {
